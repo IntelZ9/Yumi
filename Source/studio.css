@@ -113,3 +113,40 @@ section small{display:block;margin:9px 0}
 @media(max-height:740px){nav button{height:40px}#menu{margin-bottom:20px}.block{gap:4px}#footdot{margin:2vh auto}}
 
 #sound .meter{flex:1 0 100%;margin:4px 0}#soundInfo{display:block;min-height:34px;margin:10px 0 0;overflow-wrap:anywhere}
+
+/* Friends and session log */
+#peers{gap:12px;padding-right:2px}
+#peers h2,#peers small{margin:0}
+#peers #status{font-size:12px}
+#friendList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;overflow:auto;max-height:28%;flex-shrink:0}
+#friendList:empty{display:none}
+#friendList .friend{display:flex;justify-content:flex-start;padding:9px;min-width:0;gap:8px;text-align:left;background:#24222e;border:1px solid #ffffff0f;border-radius:14px}
+#friendList .friend:hover{background:#302b41}
+#friendList [aria-pressed=true]{border-color:#bca2ed8c;background:#372e49;color:#efdeff}
+.initial,.unread{display:grid;place-items:center;flex:none;border-radius:50%;background:#c9afff20;color:#dfceff;width:29px;height:29px}
+.friendName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.unread{margin-left:auto;background:var(--lav);color:#251c32;min-width:18px;height:18px;width:auto;padding:0 4px;font-size:11px}
+.hasMail:after{content:'';position:absolute;top:8px;right:7px;width:7px;height:7px;border-radius:100%;background:#ddaaff;box-shadow:0 0 0 2px var(--panel)}
+#logTitle{max-height:52px;overflow:auto;flex-shrink:0;border-top:1px solid var(--line);padding-top:16px;overflow-wrap:anywhere;font-size:15px}
+#logTip{overflow-wrap:anywhere;color:var(--dim)}
+#inbox{min-height:110px;scrollbar-color:#454055 transparent}
+.logLine{display:grid;grid-template-columns:5em 1fr;gap:4px 8px;padding:11px 0;border-bottom:1px solid #ffffff0d;line-height:1.45;overflow-wrap:anywhere;font-size:14px}
+.logLine time{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums;padding-top:2px}
+.logLine strong{color:var(--lav);font-size:13px}
+.logLine .outgoing{color:#99dccc}
+.logLine span{grid-column:2;white-space:pre-wrap}
+#friendRows .removeFriend{align-self:flex-end;margin-bottom:7px;padding:7px 10px;font-size:18px}
+#friendRows .removeFriend:hover{color:#ffb4c4}
+#addFriend{margin:7px 0;color:var(--lav)}
+#mailOverlay{position:fixed;right:var(--edge);top:27vh;width:clamp(215px,22vw,320px);z-index:7;display:grid;gap:9px;pointer-events:none}
+.mailCard{background:linear-gradient(115deg,#342942ef,#201d2bea);border:1px solid #dac1ff35;border-radius:16px;box-shadow:0 9px 26px #0e091938;padding:13px 16px;animation:mailIn 6.5s ease both;overflow-wrap:anywhere}
+.mailCard strong{display:block;color:#dcc3ff;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px}
+.mailCard p,#previewBody{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:14px;line-height:1.4;margin:5px 0 0}
+@keyframes mailIn{0%{opacity:0;transform:translateX(12px)}5%,90%{opacity:1;transform:none}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.mailCard{animation:none}}
+#preview{display:flex;align-items:center;gap:10px;border:1px solid #cfbaff55;border-radius:16px;padding:12px 14px;background:#282335f7;margin-bottom:10px}
+#preview div{flex:1;min-width:0;overflow-wrap:anywhere}
+#previewTo{color:var(--lav);font-size:13px}
+#previewBody{display:block;max-height:90px;white-space:pre-wrap;overflow:auto}
+#preview button{padding:9px 13px;border-radius:11px;font-size:13px;font-weight:600}
+#confirmDM{background:var(--lav);color:#261e31}

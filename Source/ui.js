@@ -120,6 +120,7 @@ function tab(id='home'){
  $('panel').hidden=$('backdrop').hidden=!opened
  for(let el of document.querySelectorAll('section'))el.hidden=el.id!==opened
  for(let b of document.querySelectorAll('nav [data-open],#home'))b.classList.toggle('selected',opened?b.dataset.open===opened:b.id==='home')
+ if(opened==='peers'){unread.delete(selectedIP);updateFriends();inbox()}
  if(opened==='chat'||opened==='peers'){const l=$(opened==='chat'?'history':'inbox');l.scrollTop=l.scrollHeight}
  if(!opened&&!listening&&!document.body.classList.contains('focus'))$('prompt').focus({preventScroll:true});else if(opened)$('close').focus({preventScroll:true})
  note('')
@@ -195,9 +196,9 @@ $('call').onclick=()=>{
  silence();calling=true;$('call').textContent='End call';$('call').classList.add('on');$('mic').disabled=true;listen(true)
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&(calling||listening))endCall()})
-async function speak(text,preview=false,subtitle=false){
+async function speak(text,preview=false,subtitle=false,mail=false){
  const id=++requestId;window.yumiMotion.react(text)
- if(!config.auto&&!preview&&!calling){
+ if(!config.auto&&!preview&&!calling&&!mail){
   if(subtitle)fillLive(text,true)
   return
  }
@@ -224,6 +225,7 @@ click('ask',async()=>{
  const a=$('prompt').value.trim();if(!a||busy)return
  if(document.body.classList.contains('focus'))return
  if(calling&&listening)return note('End the call before typing a new message.')
+ const request=directRequest(a);if(request)return handleDirect(request)
  if(!config?.url||!config.model){tab('settings');return note('Enter your endpoint and model, then save.')}
  if(listening&&!calling)endCall()
  silence();busy=true;mood('Thinking…');window.yumiMotion.think(true)
@@ -245,41 +247,153 @@ function historyView(){
  if(!config.model){let btn=document.createElement('button');btn.textContent='Connect your AI →';btn.onclick=()=>tab('settings');$('history').append(btn)}}
  for(let m of config.history)bubble('history',m.content,m.role==='user')
 }
-function inbox(){
- $('inbox').replaceChildren()
- if(!$('target').value)bubble('inbox','Add your friends’ ZeroTier addresses in Settings. Each friend needs to add your address too.')
- else {let list=events.filter(e=>e.ip===$('target').value);if(!list.length)bubble('inbox','Send a message straight to your friend’s PC. Messages stay here until you close Yumi.');list.forEach(e=>bubble('inbox',e.text,e.mine))}
+let selectedIP='',pendingMessage=null,previewTimer
+const unread=new Map()
+function make(tag,cls,text){
+ const node=document.createElement(tag);node.className=cls
+ if(text!=null)node.textContent=text
+ return node
 }
-$('target').onchange=inbox
+function friends(){return (config?.peers||[]).filter(p=>p.ip&&p.name)}
+function addFriend(p={}){
+ const row=make('div','row friendRow')
+ for(const [key,label,hint] of [['name','Friend name','Name'],['ip','ZeroTier IPv4','IPv4 address']]){
+  const field=make('label','',label),input=make('input',key)
+  input.placeholder=hint;input.value=p[key]||'';input.autocomplete='off'
+  field.append(input);row.append(field)
+ }
+ const remove=make('button','removeFriend','×')
+ remove.title='Remove friend';remove.setAttribute('aria-label','Remove friend')
+ remove.onclick=()=>row.remove()
+ row.append(remove);$('friendRows').append(row)
+ return row
+}
+$('addFriend').onclick=()=>addFriend().querySelector('input').focus()
+function readFriends(){
+ return Array.from($('friendRows').children,row=>({name:row.querySelector('.name').value.trim(),ip:row.querySelector('.ip').value.trim()})).filter(p=>p.name||p.ip)
+}
+function updateFriends(){
+ const peers=friends(),list=$('friendList')
+ if(!peers.some(p=>p.ip===selectedIP))selectedIP=peers[0]?.ip||''
+ list.replaceChildren()
+ for(const p of peers){
+  const btn=make('button','friend'),count=unread.get(p.ip)||0
+  btn.setAttribute('aria-pressed',String(selectedIP===p.ip))
+  btn.append(make('span','initial',Array.from(p.name)[0].toUpperCase()),make('span','friendName',p.name))
+  if(count)btn.append(make('span','unread',String(count)))
+  btn.onclick=()=>{selectedIP=p.ip;unread.delete(p.ip);updateFriends();inbox()}
+  list.append(btn)
+ }
+ document.querySelector('nav [data-open="peers"]').classList.toggle('hasMail',peers.some(p=>unread.get(p.ip)))
+ const peer=peers.find(p=>p.ip===selectedIP)
+ $('logTitle').textContent=peer?'Log · '+peer.name:'No friends yet'
+ $('logTip').textContent=peer?'Try “Tell '+peer.name+' I’m online” in your conversation with Yumi.':'Add a friend in Settings → ZeroTier to get started.'
+}
+function inbox(){
+ const box=$('inbox');box.replaceChildren()
+ const peer=friends().find(p=>p.ip===selectedIP)
+ if(!peer)return
+ const logs=events.filter(e=>e.ip===selectedIP)
+ if(!logs.length)box.append(make('small','emptyLog','No messages this session.'))
+ for(const e of logs){
+  const line=make('div','logLine')
+  line.append(make('time','',e.time),make('strong',e.mine?'outgoing':'',e.mine?'You':peer.name),make('span','',e.text))
+  box.append(line)
+ }
+ box.scrollTop=box.scrollHeight
+}
+function recordMessage(ip,text,mine){
+ events.push({ip,text,mine,time:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})})
+ if(events.length>500)events.shift()
+ if(!mine&&(opened!=='peers'||ip!==selectedIP))unread.set(ip,(unread.get(ip)||0)+1)
+ if(opened==='peers'&&ip===selectedIP)inbox()
+ updateFriends()
+}
+function incoming({name,message,ip}){
+ if(!friends().some(p=>p.ip===ip))return
+ recordMessage(ip,message,false)
+ const area=$('mailOverlay'),card=make('article','mailCard')
+ card.append(make('strong','',name),make('p','',message))
+ area.append(card)
+ while(area.children.length>2)area.firstChild.remove()
+ setTimeout(()=>card.remove(),6500)
+ if(config.readMail&&!calling&&!listening&&!busy&&!pendingMessage&&!document.body.classList.contains('speaking'))speak(name+' says, '+message,false,false,true)
+}
+bridge.receive(incoming)
+function preview(value){
+ clearTimeout(previewTimer)
+ if(value)previewTimer=setTimeout(()=>{preview(null);caption('Message preview expired. Nothing sent.')},90000)
+ pendingMessage=value
+ $('preview').hidden=!value
+ $('previewTo').textContent=value?'To '+value.name:''
+ $('previewBody').textContent=value?.message||''
+}
+function directRequest(text){
+ if(pendingMessage){
+  if(/^(?:yes(?:,? send it)?|send(?: it)?|confirm|go ahead)[.!?\s]*$/i.test(text))return {confirmed:pendingMessage}
+  if(/^(?:cancel(?: it)?|no|never mind|nevermind|don’t send it|don't send it)[.!?\s]*$/i.test(text))return {cancel:true}
+  preview(null)
+ }
+ return friendIntent(text,friends())
+}
+async function handleDirect(request){
+ if(request.error){if(calling)endCall();caption(request.error);note(request.error);return}
+ if(listening)endCall()
+ silence();busy=true;partial='';$('prompt').value='';resizeInput();note('')
+ let reply
+ try{
+  if(request.cancel){preview(null);reply='Message cancelled.'}
+  else if(request.confirmed){
+   const {ip,name,message}=request.confirmed
+   preview(null)
+   try{
+    await run('send',{ip,name,message})
+    recordMessage(ip,message,true)
+    reply='Delivered to '+name+'.'
+   }catch(e){
+    if(calling)endCall()
+    reply='Delivery unconfirmed. Check both ZeroTier settings before retrying.'
+    if(!$('prompt').value){$('prompt').value='Tell '+name+': '+message;resizeInput()}
+   }
+  }else{
+   preview(request);reply='Send this to '+request.name+'? Say “send it” or “cancel”.'
+  }
+  $('lastline').textContent=reply;caption(reply);mood()
+  if(calling||config.auto)await speak(reply)
+ }finally{busy=false}
+}
+function decide(text){
+ if(!pendingMessage||busy)return
+ if(listening)endCall()
+ const draft=$('prompt').value
+ handleDirect(directRequest(text)).catch(e=>note(e.message))
+ if(draft){$('prompt').value=draft;resizeInput()}
+}
+$('confirmDM').onclick=()=>decide('send it')
+$('cancelDM').onclick=()=>decide('cancel')
+
 function render(s){
  config=s;connected();$('welcome').hidden=!!s.name
  for(let k of ['name','model','url','voice','reference','transcript','tts'])$(k).value=s[k]||(k==='tts'?'fish':'')
- $('auto').checked=!!s.auto
+ $('auto').checked=!!s.auto;$('readMail').checked=!!s.readMail
  for(let k of ['key','fish']){$(k).value='';$(k).placeholder=(k==='key'?s.hasKey:s.hasFish)?'Saved ••••••':'Optional';$(k+'Clear').checked=false}
  $('ip').replaceChildren(new Option('Off',''),...s.ips.map(x=>new Option(x,x)));$('ip').value=s.ip||''
  $('status').textContent=s.status+ (s.ip?'  ·  '+s.ip:'')
- $('target').replaceChildren()
- s.peers.forEach((p,i)=>{$('n'+i).value=p.name||'';$('p'+i).value=p.ip||'';if(p.ip)$('target').add(new Option(p.name,p.ip))})
- inbox();historyView()
+ $('friendRows').replaceChildren();s.peers.filter(p=>p.name||p.ip).forEach(addFriend)
+ if(pendingMessage&&!friends().some(p=>p.ip===pendingMessage.ip&&p.name===pendingMessage.name))preview(null)
+ events=events.filter(e=>friends().some(p=>p.ip===e.ip))
+ for(const ip of unread.keys())if(!friends().some(p=>p.ip===ip))unread.delete(ip)
+ updateFriends();inbox();historyView()
+
 }
 click('save',async()=>{
- let a={auto:$('auto').checked,keyClear:$('keyClear').checked,fishClear:$('fishClear').checked,peers:[0,1].map(i=>({ip:$('p'+i).value.trim(),name:$('n'+i).value.trim()}))}
+ let a={auto:$('auto').checked,readMail:$('readMail').checked,keyClear:$('keyClear').checked,fishClear:$('fishClear').checked,peers:readFriends()}
  for(let k of ['name','model','url','voice','reference','transcript','tts','key','fish','ip'])a[k]=$(k).value.trim()
  if(!a.name)return note('Enter your name.')
  const first=!config.name;render(await run('settings',a));if(first){caption('Hey '+a.name+'!');tab()}note('Saved on this PC. '+config.status)
 })
 click('clear',async()=>{if(confirm('Delete this PC’s chat history?')){config.history=await run('clear');historyView();caption('');$('lastline').textContent=''}})
-click('send',async()=>{
- let ip=$('target').value,message=$('msg').value.trim(),i=config.peers.findIndex(p=>p.ip===ip)
- if(!ip||!message)return note('Select a peer and enter a message.')
- note('Delivering…')
- try{await run('send',{i,message})}catch(e){return note('Delivery unconfirmed. Check peer address, app and firewall.')}
- events.push({ip,text:message,mine:true});$('msg').value='';inbox();note('Delivered to '+config.peers[i].name)
-})
-bridge.receive(({i,name,message,ip})=>{
- if(!config?.peers.some(p=>p.ip===ip))return;events.push({ip,text:message});document.body.classList.remove('focus');tab('peers');$('target').value=ip;inbox();note('From '+name);speak(name+' says, '+message)
-})
-for(let [f,b] of [['prompt','ask'],['msg','send']])$(f).onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$(b).click()}}
+$('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('ask').click()}}
 click('pin',async()=>{const on=await run('pin');$('pin').classList.toggle('on',on);note(on?'Window pinned':'Window unpinned')})
 async function avatar(show){
  $('avatar-credit').textContent='';dispose?.();dispose=null;$('gesture').hidden=true;$('animations').hidden=true;$('cameraTools').hidden=true;$('modelHint').hidden=false;canvas.hidden=true;$('art').hidden=false;$('portrait').hidden=!show;$('mode').textContent='CHARACTER ART'
@@ -302,6 +416,23 @@ tab('home')
 const ready=run('state').then(s=>{render(s);caption(s.name?'Hey '+s.name+'!':'Hey, I’m Yumi!');$('lastline').textContent='Your conversation';if(!s.name){tab('settings');$('name').focus()}return avatar(s.avatar).catch(()=>note('Could not load model. Choose another VRM.'))})
 window.check=async()=>{
  await ready;let img=new Image();img.src='yumi.webp';await img.decode()
+ const cleanProfile=config
+ const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+ const a={name:'Alex',ip:'127.0.0.2'},b={name:'Jo',ip:'127.0.0.3'}
+ render({...config,peers:[a,b]});tab('settings')
+ $('addFriend').click();check($('friendRows').children.length===3,'add row')
+ $('friendRows').lastChild.querySelector('button').click();check(readFriends().length===2,'remove row')
+ tab();$('prompt').value='Tell Alex hello';await $('ask').onclick()
+ check(!$('preview').hidden&&pendingMessage?.message==='hello','conversation preview')
+ $('prompt').value='cancel';await $('ask').onclick();check(!pendingMessage,'cancel preview')
+ $('prompt').value='Unfinished draft';const focus=document.activeElement
+ incoming({...b,message:'hi there'})
+ check(!opened&&$('panel').hidden&&$('prompt').value==='Unfinished draft'&&document.activeElement===focus&&$('mailOverlay').children.length===1,'quiet overlay')
+ check(unread.get(b.ip)===1,'unread')
+ tab('peers');check($('friendList').children.length===2&&!$('peers').querySelector('textarea,select'),'friend list')
+ $('friendList').lastChild.click();check($('inbox').textContent.includes('hi there')&&!unread.has(b.ip),'read log')
+ incoming({...a,message:'hi again'});check(selectedIP===b.ip&&opened==='peers','incoming did not change friend')
+ render(cleanProfile);$('prompt').value='';$('mailOverlay').replaceChildren();
  let sizes={};for(let id of ['settings','peers','chat']){tab(id);sizes[id]=$(id).clientWidth}
- return {portrait:!$('art').hidden,clean:!config.hasKey&&!config.hasFish&&!config.ip&&!config.name&&!config.history.length&&!config.peers.some(p=>p.ip||p.name),credit:document.getElementById("avatar-credit").textContent,mode:document.getElementById("mode").textContent,sizes,image:img.width,viewer:typeof window.attach,zeroTier:config.ips.length,chat:$('history').innerText.slice(0,50)}
+ return {friendChecks:true,portrait:!$('art').hidden,clean:!config.hasKey&&!config.hasFish&&!config.ip&&!config.name&&!config.history.length&&!config.peers.some(p=>p.ip||p.name),credit:document.getElementById("avatar-credit").textContent,mode:document.getElementById("mode").textContent,sizes,image:img.width,viewer:typeof window.attach,zeroTier:config.ips.length,chat:$('history').innerText.slice(0,50)}
 }

@@ -35,3 +35,7 @@
 !/Tools/Notices/whisper.cpp.txt
 !/Tools/Notices/whisper.txt
 !/Tools/Notices/silero-vad.txt
+
+!/Source/network.cjs
+!/Source/friend-intent.js
+!/Source/friends.test.cjs

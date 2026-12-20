@@ -4,7 +4,7 @@
   "description": "Yumi desktop companion",
   "main": "index.js",
   "scripts": {
-    "test": "node test.cjs && node updates.test.cjs",
+    "test": "node test.cjs && node updates.test.cjs && node friends.test.cjs",
     "start": "electron .",
     "release": "node ../Tools/release.cjs",
     "viewer": "esbuild viewer.mjs --bundle --platform=browser --outfile=viewer.js",

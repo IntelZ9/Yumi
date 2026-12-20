@@ -14,6 +14,10 @@ const api=new Function('require','__dirname','fetch',fs.readFileSync('index.js',
 async function test(){
  const a=api.action
  const data={name:'Guest',peers:[{ip:'127.0.0.2',name:'Friend'}],ip:'127.0.0.1',url:'https://example.org/v1/',model:'mock',key:'demo',fish:'voice',tts:'local',reference:'test.wav'}
+ const roster=[...data.peers,{name:'Mia',ip:'127.0.0.3'},{name:'Dax',ip:'127.0.0.4'}]
+ const three=await a('settings',{...data,peers:roster});assert.equal(three.peers.length,3)
+ await assert.rejects(a('settings',{...data,peers:[...roster,{name:'mia',ip:'127.0.0.5'}]}),/different/)
+ await assert.rejects(a('settings',{...data,peers:[...roster,{name:'Dave',ip:'127.0.0.4'}]}),/different/)
  const result=await a('settings',data)
  assert.equal(result.key,undefined);assert.equal(result.fish,undefined)
  assert.equal((await a('chat','hello')).at(-1).content,'hi')
@@ -22,7 +26,7 @@ async function test(){
  assert.deepEqual(requests,['https://example.org/v1/chat/completions','http://127.0.0.1:9880/tts','https://api.fish.audio/v1/tts'])
  const peer=require('http').createServer((req,res)=>{assert.equal(req.socket.remoteAddress,'127.0.0.1');res.end()})
  await new Promise(resolve=>peer.listen(47839,'127.0.0.2',resolve))
- try{assert.equal(await a('send',{i:0,message:'Nightreign?'}),true)}finally{peer.close()}
+ try{assert.equal(await a('send',{ip:'127.0.0.2',name:'Friend',message:'Nightreign?'}),true)}finally{peer.close()}
  const r=await fetch('http://127.0.0.1:47839/yumi',{method:'POST',body:'{}'})
  assert.equal(r.status,403)
  console.log('PASS chat, history, key isolation, local voice fallback, mock Fish, loopback delivery, unknown sender rejection')

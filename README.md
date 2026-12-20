@@ -11,6 +11,16 @@ A Windows x64 desktop companion with VRM animation, voice calls, local English d
 3. Use Avatar to load a VRM you have permission to use, or keep the included portrait. Ctrl + Shift + Y toggles the window.
 4. For direct messaging, select your own ZeroTier address on each PC. Enter the friend's name and their IPv4 address in separate fields on both PCs. Use Peers while both apps are open. Only use this on a trusted network. Yumi accepts messages from configured IPs on TCP 47831 without additional authentication.
 
+## Talking to friends
+
+Use Settings > ZeroTier to add or remove rows, then save. Type or say “Tell Alex I am online”, “Message Alex: ready?” or “Let Alex know I will be late” in the main conversation. Check the recipient and wording, then say “send it” or use Send. Say “cancel” or click Cancel to discard it. Exact friend names work best. Recognized requests are handled locally. Unrecognized phrases can go to your chat provider.
+
+Incoming messages appear briefly at the side without opening a panel. Reading them aloud is a separate opt-in setting. Open Peers to select a friend and read the timestamped log. Up to 500 messages are held in memory across friends for this session.
+
+## Local chat servers
+
+For an OpenAI-compatible provider on a connected private ZeroTier IPv4 subnet you can use HTTP. A bare host and port uses /v1/chat/completions. Supply the API base path explicitly if your provider uses a different prefix. Only use servers you trust with your chat and provider key.
+
 ## Privacy and updates
 
 Chat history is stored locally. Chat requests include up to 24 preceding messages. Windows protects saved keys through Electron safeStorage. Dictation uses local Whisper. Calls send recognized speech to your chat provider. If you enable Fish Audio, it can receive spoken text including incoming messages. Remove the Fish key to disable cloud fallback.

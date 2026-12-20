@@ -1,12 +1,13 @@
 const {app,BrowserWindow,ipcMain,safeStorage,dialog,globalShortcut}=require('electron')
 const fs=require('fs'),path=require('path'),os=require('os'),http=require('http'),net=require('net')
+const {validateEndpoint,localPost,chatURL}=require('./network.cjs')
 let activeSession=false
 const root=__dirname, test=process.argv.includes('--check')
 const workspace=app.isPackaged&&fs.existsSync(path.join(process.resourcesPath,'workspace-mode'))
 const home=!app.isPackaged?root:workspace?path.resolve(process.resourcesPath,'../../Workspace/Source'):app.getPath('userData')
 const file=path.join(home,'private','state.json')
 const report=()=>path.join(app.isPackaged?app.getPath('userData'):root,'check.log')
-let win,server,online='',status='Offline',s={name:'',peers:[{},{}],history:[],auto:false}
+let win,server,online='',status='Offline',s={name:'',peers:[],history:[],auto:false}
 function save(){
  fs.mkdirSync(path.dirname(file),{recursive:true})
  fs.writeFileSync(file+'.tmp',JSON.stringify(s,null,2))
@@ -31,8 +32,6 @@ function listen(){
  req.on('end',()=>{try{
  let {message}=JSON.parse(data)
  if(typeof message!=='string'||!message.trim()||message.length>800)throw Error()
- if(win.isMinimized())win.restore()
- win.showInactive();win.flashFrame(true)
  activeSession=true
  win.webContents.send('incoming',{i,name:s.peers[i].name,ip:req.socket.remoteAddress,message})
  res.writeHead(200).end()
@@ -53,7 +52,9 @@ function send(i,message){
  })
 }
 async function post(url,key,body,headers={}){
- const res=await fetch(url,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{}),...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)})
+ const bind=validateEndpoint(url,os.networkInterfaces())
+ const options={method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{}),...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)}
+ const res=bind?await localPost(url,options,bind):await fetch(url,options)
  if(!res.ok && url==='https://api.fish.audio/v1/tts'){
  const detail=await res.text().catch(()=>'')
  const hints={
@@ -110,18 +111,24 @@ async function action(op,a){
  case 'cancelListen':stopListening();return true
  case 'state':return state()
  case 'settings':{
- if(a.url){const u=new URL(a.url);if(u.username||u.password||u.search||u.hash||!(u.protocol==='https:'||u.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(u.hostname)))throw Error('Use HTTPS or a local HTTP endpoint.')}
+ if(a.url)validateEndpoint(a.url,os.networkInterfaces())
  if(a.ip&&!addresses().includes(a.ip))throw Error('Select your ZeroTier adapter.')
- for(let p of a.peers)if(p.ip&&(!p.name||!net.isIPv4(p.ip)||p.ip===a.ip||a.peers.filter(x=>x.ip===p.ip).length>1))throw Error('Check friend names and unique IPv4 addresses.')
+ const names=new Set(),ips=new Set()
+ for(const p of a.peers){
+  if(!p.name||!net.isIPv4(p.ip)||addresses().includes(p.ip))throw Error('Each friend needs a name and a valid IPv4 address different from yours.')
+  const key=p.name.toLowerCase()
+  if(names.has(key)||ips.has(p.ip))throw Error('Use a different name and IPv4 address for each friend.')
+  names.add(key);ips.add(p.ip)
+ }
  const next={...s}
- for(let k of ['name','model','url','voice','ip','peers','auto','tts','reference','transcript'])next[k]=a[k]
+ for(let k of ['name','model','url','voice','ip','peers','auto','readMail','tts','reference','transcript'])next[k]=a[k]
  for(let k of ['key','fish'])if(a[k])next[k]=safeStorage.encryptString(a[k]).toString('base64');else if(a[k+'Clear']||k==='key'&&s.url!==a.url)delete next[k]
  s=next;save();await listen();return state()}
  case 'clear':s.history=[];save();return []
  case 'chat':{
  if(!s.url||!s.model)throw Error('Set a base URL and model under Settings first.')
  const endpoint=s.url,model=s.model;const user={role:'user',content:typeof a==='string'?a:a.text}
- let content=await chatResult(s.url.replace(/\/+$/,'')+'/chat/completions',secret('key'),{model:s.model,messages:[{role:'system',content:'You are Yumi, a playful, warm, slightly sarcastic English-speaking gaming companion. You are chatting with '+s.name+'. Keep answers conversational. Never claim to send messages or see other devices. Suggest using the Peers tab for invitations.'},...s.history.slice(-24),user]},!!a?.stream)
+ let content=await chatResult(chatURL(s.url),secret('key'),{model:s.model,messages:[{role:'system',content:'You are Yumi, a playful, warm, slightly sarcastic English-speaking gaming companion. You are chatting with '+s.name+'. Keep answers conversational. Never claim to send messages or see other devices. The app handles direct requests like Tell Luca I am free, with a separate confirmation.'},...s.history.slice(-24),user]},!!a?.stream)
  if(endpoint!==s.url||model!==s.model)throw Error('Settings changed. Retry.');
  if(typeof content!=='string'||!content.trim())throw Error('No chat text returned.')
  s.history.push(user,{role:'assistant',content});s.history=s.history.slice(-200);save();return s.history}
@@ -134,7 +141,7 @@ async function action(op,a){
  if(!d.canceled){s.vrm=d.filePaths[0];save()}return state().avatar}
  case 'avatar':return s.vrm===false?null:fs.readFileSync(s.vrm||defaultVRM())
  case 'portrait':s.vrm=false;save();return
- case 'send':return send(a.i,a.message)
+ case 'send':return send(s.peers.findIndex(p=>p.ip===a.ip&&p.name===a.name),a.message)
  case 'hide':win.hide();return
  case 'pin':win.setAlwaysOnTop(!win.isAlwaysOnTop());return win.isAlwaysOnTop()
  }}

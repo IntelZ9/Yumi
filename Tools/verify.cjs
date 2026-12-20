@@ -27,7 +27,7 @@ if (check.error) throw check.error
 assert.equal(check.status, 0)
 const result = JSON.parse(fs.readFileSync(path.join(profile,'check.log'),'utf8'))
 assert.equal(result.updater,version)
-assert.ok(result.clean && result.portrait && result.image && result.viewer==='function')
+assert.ok(result.friendChecks && result.clean && result.portrait && result.image && result.viewer==='function')
 const digest = createHash('sha256').update(exe).digest('hex')
 fs.writeFileSync(file('SHA256SUMS.txt'), digest+'  '+metadata.path+'\n')
 console.log('Verified clean profile, viewer, updater, feed, version, installer and checksums',version,digest)
