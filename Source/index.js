@@ -137,13 +137,13 @@ function shortcuts(rows){
   return {name,description,target}
  })
 }
-let lastFriend='',lastCheck=0,staged=null,revision=0
+let lastFriend='',lastCheck=0,revision=0
 function recent(){return Date.now()-lastCheck<120000?lastFriend:''}
 function context(text){
  const peers=peersNow(),interfaces=os.networkInterfaces()
  const mentioned=name=>[text,...s.history.filter(m=>m.role==='user'&&!m.local).slice(-4).map(m=>m.content)].some(t=>assistant.norm(t).includes(assistant.norm(name)))
  let menus
- const ctx={desktop:!!(s.visionModel&&s.visionUrl),apps:s.allowApps?()=>menus??=startMenu():null,peers,local:online&&addresses().includes(online)?online:'',port,interfaces,shortcuts:s.shortcuts||[],share:!!s.shareRoster,mentioned}
+ const ctx={desktop:!!(s.control&&s.visionModel&&s.visionUrl),apps:s.allowApps?()=>menus??=startMenu():null,peers,local:online&&addresses().includes(online)?online:'',port,interfaces,shortcuts:s.shortcuts||[],share:!!s.shareRoster,mentioned}
  ctx.status=plan=>assistant.perform(plan,ctx)
  return ctx
 }
@@ -159,8 +159,20 @@ function record(text,reply,local=false){
  s.history=s.history.slice(-200);save()
 }
 async function assist(text){
- staged=null
  const ctx=context(text)
+ const cmd=command(text)
+ const target=cmd.match(launchVerb)?.[1]
+ if(requested(text)&&target){
+  const item=resolveApp(ctx,target)
+  if(item)return localAction(text,()=>launch(item))
+  const parts=target.split(/,? (?:and (?:then )?|then )/,2)
+  if(parts.length===2){
+   const app=resolveApp(ctx,parts[0])
+   if(app)return localAction(text,()=>desktop.run(text,()=>launch(app),parts[0],app.target.startsWith('https://')?app.target:null))
+  }
+ }
+ if(requested(text)&&ctx.desktop&&actionVerb.test(cmd)&&(/^(?:in|on) .+?[, ]+ *(?:open|search|scroll|switch|find|play|pause|resume|turn|select|click|join|mute|unmute|go to|show|navigate|expand|browse|look|read|enable|disable)\b/.test(cmd)||/^(?:search|scroll|switch|find|play|pause|resume|turn|select|click|join|mute|unmute|go to|show|navigate|open) (?:.+ )?(?:in|on|inside) \S+/.test(cmd)))
+  return localAction(text,()=>desktop.run(text))
  const plan=assistant.parse(text,ctx.peers,recent())
  if(!plan)return null
  const stamp=revision
@@ -170,25 +182,40 @@ async function assist(text){
  record(text,result.reply,true)
  return {...result,history:s.history}
 }
-async function launch(id){
- const item=staged
- staged=null
- if(!item||item.id!==id||item.expires<Date.now()||!(item.installed?(s.allowApps&&startMenu().some(x=>x.name===item.name&&x.target===item.target)):s.shortcuts?.some(x=>x.name===item.name&&x.target===item.target)))throw Error('That preview expired. Ask again.')
+function command(text){
+ return assistant.norm(text).replace(/^(?:hey[,\s]+)?yumi[,\s.!]+/,'').replace(/^(?:(?:can|could|would|will) you |i want you to )?(?:please )?/,'').replace(/[.!?]+$/,'').replace(/(?: for me|,? please)$/,'')
+}
+function resolveApp(ctx,name){
+ const exact=x=>assistant.norm(x.name)===name
+ const saved=ctx.shortcuts.find(exact)
+ if(saved)return saved
+ const options=ctx.apps?.().filter(exact)||[]
+ if(options.length===1)return {...options[0],installed:true}
+}
+async function launch(item){
  const {shell}=require('electron')
  if(item.target.startsWith('https://'))await shell.openExternal(item.target)
  else if(await shell.openPath(item.target))throw Error('Could not open that app.')
- const reply='Opened '+item.name+'.'
- record('Open '+item.name,reply,true)
+ return 'Opened '+item.name+'.'
+}
+async function localAction(text,work){
+ const stamp=revision
+ const reply=await work()
+ if(stamp!==revision)throw Error('Settings changed.')
+ record(text,reply,true)
  return {reply,history:s.history}
 }
-
+const launchVerb=/^(?:open|launch|start|pull up|bring up|fire up|run) (.+)$/
+const actionVerb=/^(?:in |on |open |launch |start |show |go to |switch |find |search |scroll |play |pause |resume |turn |enable |disable |select |navigate |click |join |look for |look up |mute |unmute |skip |bring up |pull up |expand |browse |check |read )/
+function requested(text){
+ return !/\b(?:example|hypothetical|pretend|imagine|don't|don’t|do not|never|instead of|without|if i|explain how)\b/i.test(text)
+}
 async function action(op,a){
  switch(op){
  case 'listen':return recognize(a)
  case 'cancelListen':stopListening();return true
  case 'state':return state()
  case 'assist':return assist(a)
- case 'launch':return launch(a)
  case 'pickApp':{
   const d=await dialog.showOpenDialog(win,{title:'Choose a trusted application',filters:[{name:'Windows app or shortcut',extensions:['exe','lnk']}],properties:['openFile']})
   if(d.canceled)return null
@@ -206,21 +233,21 @@ async function action(op,a){
  }
  const systemPrompt=(a.systemPrompt||'').trim()
  if(systemPrompt.length>8000)throw Error('Keep your system prompt under 8,001 characters.')
- const next={...s,visionUrl:a.visionUrl||'',visionModel:a.visionModel||'',allowApps:!!a.allowApps,systemPrompt,shortcuts:shortcuts(a.shortcuts||[]),shareRoster:!!a.shareRoster,presence:a.presence!==false,agentMode:['off','text'].includes(a.agentMode)?a.agentMode:'auto'}
+ const next={...s,control:!!a.control,images:!!a.images,visionUrl:a.visionUrl||'',visionModel:a.visionModel||'',allowApps:!!a.allowApps,systemPrompt,shortcuts:shortcuts(a.shortcuts||[]),shareRoster:!!a.shareRoster,presence:a.presence!==false,agentMode:['off','text'].includes(a.agentMode)?a.agentMode:'auto'}
  if(next.visionUrl)require('./desktop.cjs').provider(next.visionUrl)
  if(a.visionSecret)next.visionSecret=safeStorage.encryptString(a.visionSecret).toString('base64')
  else if(a.forgetVision||s.visionUrl!==next.visionUrl)delete next.visionSecret
  desktop?.stop('Settings changed. Start a new task.')
- revision++;staged=null;lastFriend='';chosen.clear()
+ revision++;lastFriend='';chosen.clear()
  for(let k of ['name','model','url','voice','ip','peers','auto','readMail','tts','reference','transcript'])next[k]=a[k]
  for(let k of ['key','fish'])if(a[k])next[k]=safeStorage.encryptString(a[k]).toString('base64');else if(a[k+'Clear']||k==='key'&&s.url!==a.url)delete next[k]
  s=next;save();await listen();return state()}
- case 'clear':revision++;lastFriend='';staged=null;s.history=[];save();return []
+ case 'clear':revision++;lastFriend='';s.history=[];save();return []
  case 'chat':{
  if(!s.url||!s.model)throw Error('Set a base URL and model under Settings first.')
  const endpoint=s.url,model=s.model;const user={role:'user',content:typeof a==='string'?a:a.text}
- const stamp=revision;staged=null
- const messages=s.history.filter(m=>!m.local||s.shareRoster).slice(-24).map(({role,content})=>({role,content}))
+ const stamp=revision;
+ const messages=s.history.filter(m=>!m.local).slice(-24).map(({role,content})=>({role,content}))
  const request={model:s.model,messages:[{role:'system',content:assistant.system(s)},...messages,user]}
  const complete=body=>{if(stamp!==revision)throw Error('Settings changed. Retry.');return chatResult(chatURL(endpoint),secret('key'),body,false,true)}
  const result=s.agentMode==='off'?{content:await chatResult(chatURL(endpoint),secret('key'),request,!!a?.stream)}:await assistant.reason(request,complete,context(user.content),s.agentMode)
@@ -229,8 +256,15 @@ async function action(op,a){
  if(typeof content!=='string'||!content.trim())throw Error('No chat text returned.')
  remember(observations)
  if(proposal?.kind==='shortcut'){
-  proposal.id=require('node:crypto').randomUUID()
-  staged={...proposal,expires:Date.now()+90000}
+  const cmd=command(user.content)
+  const item=resolveApp(context(user.content),assistant.norm(proposal.name))
+  if(requested(user.content)&&item&&item.target===proposal.target&&((launchVerb.test(cmd)&&cmd.includes(assistant.norm(item.name)))||/\b(?:could|can|would) you (?:bring|pull) it up[?!.]*$/i.test(user.content)))
+   return localAction(user.content,()=>launch(item))
+  return localAction(user.content,async()=>'You can say “Open '+proposal.name+'”.')
+ }
+ if(proposal?.kind==='task'){
+  if(requested(user.content)&&actionVerb.test(command(user.content)))return localAction(user.content,()=>desktop.run(user.content))
+  return localAction(user.content,async()=>'Tell me which app to use and what to do in it.')
  }
  record(user.content,content)
  return typeof a==='string'?s.history:{history:s.history,observations,proposal}}
@@ -245,7 +279,7 @@ async function action(op,a){
  case 'avatar':return s.vrm===false?null:fs.readFileSync(s.vrm||defaultVRM())
  case 'portrait':s.vrm=false;save();return
  case 'send':return send(s.peers.findIndex(p=>p.ip===a.ip&&p.name===a.name),a.message)
- case 'desktop':activeSession=true;return desktop.handle(a.op,a.data)
+ case 'stopTask':return desktop.stop()
  case 'windowMode':return windows.command(a)
  case 'hide':windows.command('hide');return
  case 'pin':win.setAlwaysOnTop(!win.isAlwaysOnTop());return win.isAlwaysOnTop()
@@ -260,7 +294,7 @@ else app.whenReady().then(async()=>{
  windows=shell;win=shell.full
  const wc=shell.wc
  const taskBrowser=require('./browser.cjs').browser()
- desktop=require('./desktop.cjs').controller({browser:taskBrowser,config:()=>({url:s.visionUrl,model:s.visionModel,key:secret('visionSecret')}),notify:data=>{if(!wc.isDestroyed())wc.send('task-event',data)}})
+ desktop=require('./desktop.cjs').controller({browser:taskBrowser,config:()=>({enabled:s.control,image:s.images,url:s.visionUrl,model:s.visionModel,key:secret('visionSecret')}),notify:data=>{if(!wc.isDestroyed())wc.send('task-event',data)}})
  app.on('before-quit',()=>taskBrowser.close())
  win.webContents=wc
  wc.setWindowOpenHandler(()=>({action:'deny'}))

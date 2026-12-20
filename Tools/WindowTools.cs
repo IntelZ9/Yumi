@@ -60,7 +60,7 @@ class WindowTools {
   var list=new List<object>();IntPtr handle=IntPtr.Zero;string title="";
   EnumWindows(delegate(IntPtr h,IntPtr d){
    try{string name;string id=Identity(h,q.exclude,out name);
-    if(id!=null){if(q.action=="list")list.Add(new{id,title=name});else if(id==q.id){handle=h;title=name;return false;}}
+    if(id!=null){if(q.action=="list"){using(var owner=Process.GetProcessById(int.Parse(id.Split(':')[1])))list.Add(new{id,title=name,app=owner.ProcessName});}else if(id==q.id){handle=h;title=name;return false;}}
    }catch{}return true;
   },IntPtr.Zero);
   if(q.action=="list"){Write(list);return;}

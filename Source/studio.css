@@ -164,9 +164,8 @@ section small{display:block;margin:9px 0}
 .uncertain .initial:after{background:#aaa3b6}
 
 #miniTools,#miniSummon{display:none}
-#smallMode,#desktopTasks{pointer-events:auto;font-weight:600;background:#262333d9;border:1px solid #ffffff24;border-radius:20px;padding:8px 13px;color:#dfcbff}
-#desktopTasks{color:#f3eefc}
-#smallMode:hover,#desktopTasks:hover{background:#433959}
+#smallMode{pointer-events:auto;font-weight:600;background:#262333d9;border:1px solid #ffffff24;border-radius:20px;padding:8px 13px;color:#dfcbff}
+#smallMode:hover:hover{background:#433959}
 body.mini,html:has(body.mini){background:transparent!important;--rail:0px;--top:8px;--edge:9px}
 .mini main{inset:0;background:transparent}
 .mini main:after,.mini #rail,.mini #intro,.mini header,.mini #panel,.mini #backdrop,.mini #keys,.mini #quick,.mini #camera,.mini #plus,.mini #last,.mini #inputName,.mini #callhint{display:none!important}
@@ -202,16 +201,9 @@ body.mini,html:has(body.mini){background:transparent!important;--rail:0px;--top:
 
 #miniTools #wake{font-size:11px;padding:0 4px}#miniTools .armed,.mini:has(.armed) #miniSummon{color:#ffbacc;border-color:#ffc1d1}.mini:has(.armed) #miniTools{opacity:1}
 
-#taskGoal{display:block;width:100%;margin-top:5px;border:1px solid #49425a;max-height:140px;background:#282432;resize:vertical;border-radius:12px;padding:10px 12px;color:#faf8ff}
-#taskGoal:focus{border-color:var(--lav)}
-.taskRow{display:flex;align-items:center;justify-content:space-between;margin:18px 0 7px}
-#tasks .row label:first-child{flex:2}
-#taskLog article{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;border-left:2px solid #8a7da4;padding:8px 11px;margin:6px 0;background:#25212e;border-radius:0 10px 10px 0}
-#taskLog .approval{border-color:#e4c28a;background:#342d31}
 #agentInfo{overflow-wrap:anywhere}
-#stopTask{color:#ffb7cd}
-body.taskActive #desktopTasks,body.taskActive #miniSummon{border-color:#f6cb90;color:#f6cb90}
-body.taskActive #miniSummon:before{content:'Task • '}
+body.taskActive #miniSummon{border-color:#f6cb90;color:#f6cb90}
+body.taskActive #miniSummon:before{content:'Stop · '}
 @media(max-width:1050px){header{gap:13px}header .slash,header .slash+span{display:none}}
 
 #haltNow{pointer-events:auto;background:#502637;border:1px solid #feaec7;border-radius:20px;padding:7px 10px;color:#ffe9f0;font-weight:600}.taskActive header .slash,.taskActive header .slash+span{display:none}

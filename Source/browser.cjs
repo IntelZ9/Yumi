@@ -29,7 +29,7 @@ function page(cmd){
 function browser(){
  const {BrowserWindow,session}=require('electron')
  let current
- function open(address){
+ async function open(address){
   const u=new URL(address)
   if(u.protocol!=='https:'||u.username||u.password)throw Error('Enter an HTTPS page.')
   if(current&&!current.isDestroyed())current.destroy()
@@ -40,7 +40,7 @@ function browser(){
   const w=current=new BrowserWindow({width:980,height:740,autoHideMenuBar:true,webPreferences:{session:sandbox,sandbox:true,nodeIntegration:false,contextIsolation:true,webSecurity:true,devTools:false}})
   w.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   for(const name of ['will-navigate','will-redirect'])w.webContents.on(name,(event,url)=>{if(!(event.url||url||'').startsWith('https://'))event.preventDefault()})
-  w.loadURL(u.href).catch(()=>{})
+  await w.loadURL(u.href).catch(()=>{throw Error('I couldn’t open that page.')})
   return 'browser-'+w.id
  }
  function list(){return current&&!current.isDestroyed()?[{id:'browser-'+current.id,title:'Private task browser'}]:[]}

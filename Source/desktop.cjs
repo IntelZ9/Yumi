@@ -2,7 +2,6 @@
 const {execFile}=require('node:child_process')
 const path=require('node:path')
 const {chatURL}=require('./network.cjs')
-const {randomUUID}=require('node:crypto')
 function native(cmd,signal){
  const file=path.join(__dirname.endsWith('app.asar')?process.resourcesPath:path.resolve(__dirname,'../Build/agent'),'YumiWindow.exe')
  return new Promise((ok,fail)=>{
@@ -48,70 +47,84 @@ function checkStep(response,snap){
  const label=action+' · '+name+(action==='fill'?' → '+text:'')
  return {type:target.type,label,why:String(why||'').slice(0,200),cmd:{action,key:target.key,text:action==='fill'?text:undefined}}
 }
+const words=s=>' '+String(s||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' '
+function matches(goal,windows){
+ const phrase=words(goal)
+ const named=name=>name&&name.trim().length>=2&&phrase.includes(words(name))
+ const exact=windows.filter(w=>words(w.title)===phrase)
+ return exact.length?exact:windows.filter(w=>named(w.app)||named(w.title))
+}
+function routine(step,target,goal){
+ const {action,text}=step.cmd,name=(target.name||'').trim().toLowerCase()
+ if(['up','down'].includes(action))return true
+ if(!name||/\b(delete|remove|uninstall|reset|clear|erase|buy|pay|order|send|publish|post|submit|share|install|download|upload|password|security|privacy|permissions?|allow|accept|sign|log|leave|exit|close|quit|run|execute|save|confirm|subscribe|account|transfer|block|report|record)\b/i.test(name))return false
+ if(action==='fill')return /^(search|find|filter)\b/.test(name)&&!!text.trim()&&goal.toLowerCase().includes(text.toLowerCase())
+ if(action==='expand')return true
+ if(action==='select'&&target.type==='TabItem')return true
+ const requested=name.length>=2&&words(goal).includes(words(name))
+ if(action==='toggle')return requested&&/^(show titles|subtitles|captions|mute|shuffle|repeat|dark mode|full screen)$/.test(name)
+ if(action==='select')return requested
+ return action==='invoke'&&(/^(settings|preferences|options|menu|more options|navigation|home|back|forward|next|previous|search|find|filter|library|play|pause|resume|mute|unmute|subtitles|captions|full screen|show more|expand|collapse|browse|channels|servers)$/.test(name)||
+  (requested&&/^(TreeItem|ListItem|TabItem|Hyperlink|A|tab)$/.test(target.type))||
+  (requested&&/\bjoin\b/i.test(goal)&&target.type==='Button'))
+}
 function controller({notify,config,browser,access=native,planner=plan}){
- let job=null,choices=[],pending=null
- const stop=(reason='Stopped')=>{
-  if(job){job.abort.abort();job=null;pending=null;notify({state:'end',text:reason})}
+ let job=null
+ function stop(text='Stopped.'){
+  if(!job)return
+  const j=job;job=null;j.abort.abort()
+  notify({state:'end',text});j.resolve(text)
  }
- const valid=j=>{if(job!==j||j.abort.signal.aborted)throw Error('Task stopped.')}
+ const valid=j=>{if(job!==j||j.abort.signal.aborted)throw Error('Stopped.')}
  async function read(j,cmd){
   valid(j)
   const data=j.id.startsWith('browser-')?await browser.access(j.id,cmd):await access({...cmd,id:j.id},j.abort.signal)
   valid(j);return data
  }
- async function advance(j){
-  valid(j)
-  notify({state:'working',text:'Checking the selected window…'})
-  const snap=await read(j,{action:'read',image:j.image})
-  valid(j)
-  if(j.last&&j.last===JSON.stringify(describe(snap)))return stop('No visible change. Please verify the last step.')
-  const decision=await planner(j,snap,config(),j.abort.signal)
-  valid(j)
-  const step=checkStep(decision,snap)
-  if(step.finished)return stop(step.summary)
-  if(j.log.length>=j.max)return stop('Step limit reached. Check the last result.')
-  j.last=JSON.stringify(describe(snap))
-  if(j.mode==='observe')return stop('Suggestion: '+step.label+' · '+step.why)
-  if(j.mode==='guided'&&(['down','up'].includes(step.cmd.action)||(step.cmd.action==='select'&&step.type==='TabItem')))return execute(j,step)
-  pending={...step,id:randomUUID(),until:Date.now()+90000}
-  const id=pending.id
-  setTimeout(()=>{if(job===j&&pending?.id===id)stop('Step expired. Nothing further was run.')},90000).unref()
-  notify({state:'approval',id,step:j.log.length+1,text:step.label,why:step.why,title:snap.title})
- }
- async function execute(j,step){
-  valid(j)
-  const res=await read(j,step.cmd)
-  if(!res.ok)throw Error('The action was not acknowledged.')
-  j.log.push(step.label)
-  notify({state:'working',text:'Checking result · '+step.label})
-  await new Promise(resolve=>setTimeout(resolve,850))
-  return advance(j)
- }
- function work(j,fn){fn().catch(e=>{if(job===j)stop(e.message||'Desktop task failed.')})}
- async function handle(op,a){
-  switch(op){
-  case 'list':
-   choices=[...browser.list(),...await access({action:'list'})]
-   return choices
-  case 'browser':if(job)throw Error('Stop the current task first.');return browser.open(a)
-  case 'stop':stop();return
-  case 'start':{
-   if(job)throw Error('A desktop task is already running.')
-   const choice=choices.find(c=>c.id===a.id)
-   if(!choice||!a.goal?.trim()||a.goal.length>1200)throw Error('Choose a window and enter a task.')
-   const c=config();if(!c.url||!c.model)throw Error('Save your custom agent provider and model first.')
-   provider(c.url)
-   const j=job={id:a.id,goal:a.goal.trim(),image:!!a.image,mode:['observe','guided'].includes(a.mode)?a.mode:'review',max:Math.max(1,Math.min(12,Number(a.max)||5)),log:[],abort:new AbortController()}
-   work(j,()=>advance(j));return
+ async function work(j,open,page){
+  if(page)j.id=await browser.open(page)
+  for(let n=0;!j.id;n++){
+   valid(j)
+   const list=await access({action:'list'},j.abort.signal)
+   valid(j)
+   const choices=matches(j.scope,list)
+   if(choices.length>1)return stop('Which window? Include its full title in your request.')
+   if(choices.length){j.id=choices[0].id;break}
+   if(!open||n>=12)return stop('I need the app name and one visible matching window.')
+   if(!n)await open()
+   await new Promise(r=>setTimeout(r,350))
   }
-  case 'approve':{
-   if(!pending||!job||pending.id!==a||pending.until<Date.now())throw Error('Approval expired.')
-   const step=pending,j=job
-   pending=null;work(j,()=>execute(j,step));return
-  }
-  default:throw Error('Unknown desktop operation.')
+  for(;;){
+   const snap=await read(j,{action:'read',image:j.image})
+   const view=JSON.stringify(describe(snap))
+   if(j.last===view)return stop('I couldn’t see a change, so I stopped.')
+   const decision=await planner(j,snap,config(),j.abort.signal)
+   valid(j)
+   const step=checkStep(decision,snap)
+   if(step.finished)return stop(step.summary)
+   if(j.log.length>=8)return stop('I reached the step limit.')
+   if(!routine(step,snap.controls[decision.id],j.goal))return stop('I’ll leave this step to you.')
+   j.last=view
+   const res=await read(j,step.cmd)
+   if(!res.ok)return stop('I couldn’t verify that action.')
+   j.log.push(step.label)
+   await new Promise(r=>setTimeout(r,300))
   }
  }
- return {handle,stop,active:()=>!!job}
+ function run(goal,open,scope,page){
+  if(job)throw Error('Already working on it.')
+  const c=config()
+  if(!c.enabled||!c.url||!c.model)return 'Enable window control in Settings under Assistant tools first.'
+  provider(c.url)
+  if(!goal?.trim()||goal.length>1200)return 'Give me a shorter task.'
+  return new Promise(resolve=>{
+   const front=goal.match(/^(?:(?:can|could|would) you )?(?:please )?(?:in|on) (.+?)(?:,| (?:open|search|scroll|switch|find|play|pause|resume|turn|select|click|join|mute|unmute|go to|show|navigate|expand|browse|look|read|enable|disable)\b)/i)
+   scope=scope||front?.[1]||goal.split(/ (?:in|on|inside) /i).at(-1)
+   const j=job={goal,scope,image:!!c.image,log:[],abort:new AbortController(),resolve}
+   notify({state:'working'})
+   work(j,open).catch(e=>{if(job===j)stop(e.message||'I couldn’t finish that.')})
+  })
+ }
+ return {run,stop,active:()=>!!job}
 }
-module.exports={controller,native,plan,provider,checkStep,describe}
+module.exports={controller,native,plan,provider,checkStep,describe,matches,routine}

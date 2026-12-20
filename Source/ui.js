@@ -193,7 +193,6 @@ $('call').onclick=()=>{wakeOff();
  if(busy||$('prompt').value.trim())return note('Finish your message before starting a call.')
  if(!config?.url||!config.model){tab('settings');return note('Set up your AI connection first.')}
  if(!config.hasFish&&!(config.tts==='local'&&config.reference)){tab('settings');return note('Set up a voice provider for calls.')}
- if(!confirm('Start a hands-free call? Whisper transcribes your selected microphone locally in English. Each recognized phrase is sent to your configured chat provider. Replies use your saved voice provider. Press Esc to end.'))return
  silence();calling=true;$('call').textContent='End call';$('call').classList.add('on');$('mic').disabled=true;listen(true)
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&(calling||listening))endCall()})
@@ -244,7 +243,7 @@ click('ask',async()=>{
   let reply=config.history.at(-1).content
   if(result.proposal){
    preview(result.proposal)
-   reply+=' Say “confirm” or “cancel”.'
+   reply+=' Say “send it” to send the draft.'
   }
   mood();speak(reply,false,true)
  }catch(e){if(calling)endCall();connected();mood();caption('');historyView();if(!$('prompt').value)$('prompt').value=a;resizeInput();throw e}
@@ -380,7 +379,6 @@ function agentSettings(s){
  $('presence').checked=s.presence!==false
  $('shortcuts').replaceChildren();(s.shortcuts||[]).forEach(addShortcut)
  presenceMap.clear();recentPeer=null
- if(pendingMessage?.kind==='shortcut')preview(null)
 }
 
 function preview(value){
@@ -388,14 +386,12 @@ function preview(value){
  if(value)previewTimer=setTimeout(()=>{preview(null);caption('Preview expired. Nothing was run.')},90000)
  pendingMessage=value
  $('preview').hidden=!value
- const opening=value?.kind==='shortcut',task=value?.kind==='task'
- $('confirmDM').textContent=task?'Review':opening?'Open':'Send'
- $('previewTo').textContent=task?'Desktop task':value?(opening?'Open ':'To ')+value.name:''
- $('previewBody').textContent=(opening?value.target:value?.message)||''
+ $('previewTo').textContent=value?'Draft for '+value.name:''
+ $('previewBody').textContent=value?.message||''
 }
 function directRequest(text){
  if(pendingMessage){
-  if(/^(?:yes|confirm|go ahead|review)[.!?\s]*$/i.test(text)||(pendingMessage.kind==='shortcut'?/^(?:yes,? )?open(?: it)?[.!?\s]*$/i:/^(?:yes,? )?send(?: it)?[.!?\s]*$/i).test(text))return {confirmed:pendingMessage}
+  if(/^(?:confirm|send(?: it)?)[.!?\s]*$/i.test(text))return {confirmed:pendingMessage}
   if(/^(?:cancel(?: it)?|no|never mind|nevermind|don’t send it|don't send it)[.!?\s]*$/i.test(text))return {cancel:true}
   preview(null)
  }
@@ -410,20 +406,8 @@ async function handleDirect(request){
  let reply
  try{
   if(request.cancel){preview(null);reply='Cancelled.'}
-  else if(request.confirmed?.kind==='task'){
-   const goal=request.confirmed.message;preview(null)
-   if(calling)endCall()
-   if(small)await windowMode('desktop')
-   if(taskRunning)return note('Finish the current task first.')
-   $('taskGoal').value=goal;tab('tasks');await windowsList();return
-  }
-  else if(request.confirmed?.kind==='shortcut'){
-   preview(null)
-   try{const result=await run('launch',request.confirmed.id);config.history=result.history;historyView();reply=result.reply}
-   catch{reply='Could not open that shortcut. Check the target or ask again.'}
-  }
-  else if(request.confirmed){
-   const {ip,name,message}=request.confirmed
+  else {
+   const {ip,name,message}=request.confirmed||request
    preview(null)
    try{
     await run('send',{ip,name,message})
@@ -434,8 +418,6 @@ async function handleDirect(request){
     reply='Delivery unconfirmed. Check both ZeroTier settings before retrying.'
     if(!$('prompt').value){$('prompt').value='Tell '+name+': '+message;resizeInput()}
    }
-  }else{
-   preview(request);reply='Send this to '+request.name+'? Say “send it” or “cancel”.'
   }
   $('lastline').textContent=reply;caption(reply);mood()
   if(calling||config.auto)await speak(reply)
@@ -466,7 +448,7 @@ function render(s){
 
 }
 click('save',async()=>{
- let a={visionUrl:$('visionUrl').value.trim(),visionModel:$('visionModel').value.trim(),visionSecret:$('visionSecret').value.trim(),forgetVision:$('forgetVision').checked,allowApps:$('allowApps').checked,systemPrompt:$('systemPrompt').value.trim(),agentMode:$('agentMode').value,shortcuts:readShortcuts(),shareRoster:$('shareRoster').checked,presence:$('presence').checked,auto:$('auto').checked,readMail:$('readMail').checked,keyClear:$('keyClear').checked,fishClear:$('fishClear').checked,peers:readFriends()}
+ let a={control:$('control').checked,images:$('images').checked,visionUrl:$('visionUrl').value.trim(),visionModel:$('visionModel').value.trim(),visionSecret:$('visionSecret').value.trim(),forgetVision:$('forgetVision').checked,allowApps:$('allowApps').checked,systemPrompt:$('systemPrompt').value.trim(),agentMode:$('agentMode').value,shortcuts:readShortcuts(),shareRoster:$('shareRoster').checked,presence:$('presence').checked,auto:$('auto').checked,readMail:$('readMail').checked,keyClear:$('keyClear').checked,fishClear:$('fishClear').checked,peers:readFriends()}
  for(let k of ['name','model','url','voice','reference','transcript','tts','key','fish','ip'])a[k]=$(k).value.trim()
  if(!a.name)return note('Enter your name.')
  const first=!config.name;render(await run('settings',a));if(first){caption('Hey '+a.name+'!');tab()}note('Saved on this PC. '+config.status)
@@ -491,59 +473,27 @@ for(const name of ['Smile','Laugh','Curious','Surprise','Concern','Tease','Annoy
   const b=document.createElement('button');b.textContent=name;b.onclick=()=>{tab();yumiMotion.emote(name)}
   $('expressions').append(b)
  }
-let taskApproval=null,taskRunning=false
-const desk=(op,data)=>run('desktop',{op,data})
+let taskRunning=false
 function providerView(s){
  $('visionUrl').value=s.visionUrl||'';$('visionModel').value=s.visionModel||''
  $('visionSecret').value='';$('visionSecret').placeholder=s.hasVision?'Saved on this PC':'Optional'
  $('forgetVision').checked=false
- $('agentInfo').textContent=s.visionUrl&&s.visionModel?s.visionModel+' · '+new URL(s.visionUrl).host:'Set up your custom agent provider first.'
+ $('control').checked=!!s.control
+ $('images').checked=!!s.images
 }
-async function windowsList(id){
- const list=await desk('list')
- $('taskWindow').replaceChildren(new Option('Choose a window',''),...list.map(w=>new Option(w.title,w.id)))
- if(id)$('taskWindow').value=id
-}
-function taskState(e){
- taskApproval=e.id||null;taskRunning=e.state!=='end'
- for(const key of ['taskWindow','taskGoal','taskPolicy','taskMax','taskImage','openPage','refreshTasks'])$(key).disabled=taskRunning
- $('haltNow').hidden=!taskRunning;$('startTask').hidden=taskRunning;$('approveTask').hidden=!taskApproval;$('stopTask').hidden=!taskRunning
+bridge.onTask(e=>{
+ taskRunning=e.state==='working'
+ $('haltNow').hidden=!taskRunning
  document.body.classList.toggle('taskActive',taskRunning)
- const log=$('taskLog')
- log.append(make('article',e.state,[e.title,e.text,e.why].filter(Boolean).join('\n')))
- if(opened==='tasks')$('tasks').scrollTop=$('tasks').scrollHeight
- else if(taskApproval||!taskRunning)note(taskApproval?'Review the next step in Desktop tasks.':e.text)
-}
-bridge.onTask(taskState)
-$('desktopTasks').onclick=()=>{
- if(opened==='tasks')return tab()
- tab('tasks')
- if(!taskRunning)windowsList().catch(e=>note(e.message))
-}
-$('agentSetup').addEventListener('click',()=>{$('visionBox').open=true;$('visionBox').scrollIntoView();$('visionUrl').focus()})
-click('refreshTasks',()=>windowsList())
-click('openPage',async()=>{const id=await desk('browser',$('pageAddress').value.trim());await windowsList(id)})
-click('startTask',async()=>{
- const id=$('taskWindow').value,goal=$('taskGoal').value.trim(),image=$('taskImage').checked
- if(!config?.visionUrl||!config.visionModel)return note('Set up the desktop agent provider first.')
- if(!id||!goal)return note('Choose a window and describe your task.')
- const title=$('taskWindow').selectedOptions[0].text
- const provider=new URL(config.visionUrl).host
- if(!confirm('Share “'+title+'” with '+provider+' for this task?\n\nThis sends your task, window title, visible text and control labels'+(image?' and screenshots of this window.':' without screenshots.')+'\n\nAvoid private data. Stop from the task panel or tray.'))return
- $('taskLog').replaceChildren()
- await desk('start',{id,goal,image,max:$('taskMax').value,mode:$('taskPolicy').value})
+ if(taskRunning)mood('Working on it…')
 })
-click('approveTask',async()=>{
- const id=taskApproval;if(!id)return
- $('approveTask').hidden=true
- await desk('approve',id)
-})
-$('haltNow').onclick=$('stopTask').onclick=()=>desk('stop')
+$('haltNow').onclick=()=>run('stopTask')
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&taskRunning)run('stopTask')})
 
 let small=false,passive=false,bubbleTimeout,wake=false,wakeGeneration=0
 function compactState(state){
  const changed=small!==state.mini
- if(state.stopKey===false)$('shareNotice').textContent='Starting shares your task, visible text and control labels with your agent provider. Stop hotkey unavailable. Use Stop task or the tray menu.'
+ if(state.stopKey===false)$('shareNotice').textContent=$('shareNotice').textContent.replace('Ctrl + Shift + F12 stops the task.','Use Stop or the tray to stop.')
  small=state.mini;passive=state.pass
  document.body.classList.toggle('mini',small);document.body.classList.toggle('pass',passive)
  if(changed){
@@ -569,7 +519,8 @@ function talkBar(){
  if(document.body.classList.toggle('talkBar'))$('prompt').focus()
  else $('prompt').blur()
 }
-$('miniTalk').onclick=$('miniSummon').onclick=talkBar
+$('miniTalk').onclick=talkBar
+$('miniSummon').onclick=()=>taskRunning?run('stopTask'):talkBar()
 new MutationObserver(()=>{
  if(!small)return
  clearTimeout(bubbleTimeout);document.body.classList.add('fresh')
@@ -583,7 +534,10 @@ function wakeOff(){
 $('wake').onclick=async()=>{
  if(wake)return wakeOff()
  if(!small||busy||listening||calling||pendingMessage||$('prompt').value.trim())return note('Finish the current conversation first.')
- if(!confirm('Listen locally for “Hey Yumi” until stopped or you leave companion mode? The microphone will stay active. Wake phrases are not sent to your chat provider.'))return
+ if(!localStorage.getItem('yumi.wakeAuto')){
+  if(!confirm('Listen locally for Hey Yumi? The next spoken request runs automatically. The microphone stays active until triggered or stopped.'))return
+  localStorage.setItem('yumi.wakeAuto','1')
+ }
  wake=true;const token=++wakeGeneration
  $('wake').textContent='Mic on';$('wake').classList.add('armed')
  try{
@@ -594,9 +548,14 @@ $('wake').onclick=async()=>{
    if(!pcm)continue
    const words=await run('listen',pcm)
    if(!wake||token!==wakeGeneration)return
-   if(/\b(?:hey|hi|hello)[,\s]+(?:yumi|yummy|yumiya|you me)\b/i.test(words)){
-    wakeOff();document.body.classList.add('talkBar');caption("I'm here. What do you need?")
-    $('prompt').focus();listen();return
+   const trigger=words.match(/^(?:hey|hi|hello)[,\s]+(?:yumi|yummy|yumiya|you me)\b[,.!?\s]*/i)
+   if(trigger){
+    wakeOff()
+    if($('prompt').value.trim())return
+    const request=words.slice(trigger[0].length).trim()
+    if(request){$('prompt').value=request;resizeInput();$('ask').click();return}
+    caption("I'm here. What do you need?")
+    listen(true);return
    }
   }
  }catch(e){if(token===wakeGeneration){wakeOff();note('Wake listening stopped. Check microphone settings.')}}
@@ -619,9 +578,10 @@ window.check=async()=>{
  render({...config,peers:[a,b]});tab('settings')
  $('addFriend').click();check($('friendRows').children.length===3,'add row')
  $('friendRows').lastChild.querySelector('button').click();check(readFriends().length===2,'remove row')
- tab();$('prompt').value='Tell Alex hello';await $('ask').onclick()
- check(!$('preview').hidden&&pendingMessage?.message==='hello','conversation preview')
- $('prompt').value='cancel';await $('ask').onclick();check(!pendingMessage,'cancel preview')
+ tab();check(directRequest('Tell Alex hello')?.message==='hello'&&!pendingMessage,'direct request')
+ preview({...a,message:'hello',kind:'message'})
+ check(!$('preview').hidden&&pendingMessage?.message==='hello','generated draft')
+ $('prompt').value='cancel';await $('ask').onclick();check(!pendingMessage,'cancel draft')
  $('prompt').value='Unfinished draft';const focus=document.activeElement
  incoming({...b,message:'hi there'})
  check(!opened&&$('panel').hidden&&$('prompt').value==='Unfinished draft'&&document.activeElement===focus&&$('mailOverlay').children.length===1,'quiet overlay')

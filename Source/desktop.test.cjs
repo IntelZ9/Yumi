@@ -2,7 +2,7 @@ const assert=require('node:assert/strict')
 const {controller,plan,provider,checkStep}=require('./desktop.cjs')
 const {setTimeout:pause}=require('node:timers/promises')
 const config=()=>({model:'demo',url:'https://example.test/v1',key:'test-only'})
-const windowData={title:'Test',controls:[{name:'Option',type:'checkbox',ops:['toggle'],key:'private-control-key'}],texts:['sample'],image:'mockimage'}
+const windowData={title:'Test',controls:[{name:'Subtitles',type:'checkbox',ops:['toggle'],key:'private-control-key'}],texts:['sample'],image:'mockimage'}
 async function test(){
  assert.throws(()=>provider('http://example.test'))
  assert.equal(provider('https://example.test/v1'),'https://example.test/v1/chat/completions')
@@ -31,25 +31,25 @@ async function test(){
   if(action==='read')return {...windowData,texts:[String(actions)]}
   assert.equal(action,'toggle');assert.equal(key,'private-control-key');actions++;return {ok:true}
  }
- const planner=async()=>actions?{action:'done',summary:'Confirmed'}:{action:'toggle',id:0}
- const tool=controller({notify:e=>events.push(e),access,planner,config,browser:{list:()=>[]}})
- await tool.handle('list')
- const start=mode=>tool.handle('start',{id:'demo',goal:'enable option',mode,max:2})
- await assert.rejects(tool.handle('start',{id:'different',goal:'invalid'}))
- await start('observe');await pause(15)
- assert.equal(actions,0);assert.equal(events.at(-1).state,'end')
- await start('review');await pause(15)
- const expired=events.at(-1).id
- tool.stop()
- await assert.rejects(tool.handle('approve',expired))
+ let decisions=0
+ const planner=async()=>{decisions++;return actions?{action:'done',summary:'Confirmed'}:{action:'toggle',id:0}}
+ const opts={notify:e=>events.push(e),access,planner,config:()=>({...config(),enabled:true}),browser:{list:()=>[]}}
+ const tool=controller(opts)
+ assert.match(await tool.run('Enable subtitles in Another'),/visible/)
+ assert.match(await controller({...opts,config}).run('Enable subtitles in Test'),/Enable window/)
+ assert.match(await controller({...opts,access:async()=>[{title:'Test',id:'a'},{title:'Test',id:'b'}]}).run('Enable subtitles in Test'),/Which window/)
+ assert.equal(decisions,0)
+ const delayed=controller({...opts,planner:async()=>{await pause(40);return planner()}})
+ const task=delayed.run('Enable subtitles in Test')
+ await pause(5);delayed.stop()
+ assert.equal(await task,'Stopped.')
+ await pause(60)
+ assert.match(await tool.run('Open Test preferences'),/leave this/)
  assert.equal(actions,0)
- await start('guided');await pause(15)
- const id=events.at(-1).id
- assert.ok(id);assert.equal(actions,0)
- await tool.handle('approve',id)
- await assert.rejects(tool.handle('approve',id))
- await pause(960)
- assert.equal(actions,1);assert.equal(events.at(-1).text,'Confirmed')
- console.log('PASS custom provider payload, image opt-in, scope, cancellation, preview, approval and verification')
+ assert.equal(await tool.run('Enable subtitles in Test'),'Confirmed')
+ assert.equal(actions,1);assert.equal(events.at(-1).state,'end')
+ const {routine}=require('./desktop.cjs')
+ for(const name of ['Delete','Send','Pay','Run','Install'])assert.equal(routine({cmd:{action:'invoke'}},{name,type:'Button'},name),false)
+ console.log('PASS provider payload, image opt-in, window scope, cancellation, automatic steps and verification')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

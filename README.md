@@ -19,17 +19,19 @@ Choose Companion in the header or press Ctrl + Shift + F8. The transparent windo
 - Ctrl + Shift + F8 switches views.
 - Ctrl + Shift + F9 toggles companion click-through. This quiets the overlay and stops microphone capture.
 - Ctrl + Shift + Y hides or restores Yumi.
-- Ctrl + Shift + F12 stops a desktop task and microphone capture. Stop is also in the tray and task panel.
+- Ctrl + Shift + F12 stops a desktop task and microphone capture. Stop is also in the tray and conversation.
 
-Wake is optional. It repeatedly runs the existing local English dictation model on short microphone clips until stopped. Say "Hey Yumi", pause for her prompt and dictate a draft. Review it before sending. Wake listening can use CPU and is disabled on launch. The portrait uses a soft mask. A VRM provides the transparent 3D view.
+Wake is optional. It repeatedly runs the existing local English dictation model on short microphone clips until stopped. Say "Hey Yumi, open Cinema" in one breath or pause after her name. The request runs automatically. Wake listening can use CPU and is disabled on launch. The portrait uses a soft mask. A VRM provides the transparent 3D view.
 
-## Desktop tasks
+## Control from conversation
 
-Leave chat pointed at your usual provider. In Settings > Desktop agent provider, save a separate HTTPS OpenAI-compatible base URL, model ID and optional key. The server must support Chat Completions and return JSON instructions. Choose an image-capable model for optional screenshots. The desktop agent uses no local vision model.
+Say or type "Open Cinema" to launch a saved shortcut immediately. Exact Start menu names also work with app lookup enabled. These commands skip the chat model. Start call submits spoken requests automatically. The dictation button still lets you edit first.
 
-Open Desktop tasks, choose one visible window and describe a goal. Alternatively ask in conversation and review the proposed task. Starting sends that goal, the window title, visible text and control labels to your selected agent provider on each step. Screenshots are off by default. Review the window before sharing. Keep sensitive data and sign-in forms out of view. The Windows helper uses accessibility controls. The optional temporary task browser runs a separate in-memory Chromium session with popups, downloads and permission requests disabled.
+For actions inside apps, enable Settings > Assistant tools > Control apps I name in conversation. Under Window control provider set a separate HTTPS OpenAI-compatible Chat Completions endpoint, model and optional key. Use a model that returns JSON. FreeLLM can stay on chat. No local vision model is required.
 
-Suggest only gives advice. Review each step waits for approval. Scroll & switch tabs allows scrolling and native tab selection automatically. Other actions always need approval. The agent can use supported buttons, selections, toggles, text fields and scrolling. It cannot run arbitrary commands, interact with controls that the app does not expose, or move to another window on its own. Stop cancels future steps. It cannot undo completed actions or recall data already sent. One task is limited to 12 actions. Confirm the result in the app, especially if the model reports success.
+Try "In Music, open settings" or "Open Music and find subtitles". A combined request with a saved HTTPS shortcut uses a temporary browser without saved logins. Use the running process name or exact visible window title. Yumi sends the task, visible text and control labels for one matching window to the desktop provider. Screenshots are optional and off by default. Keep sensitive data out of view. If several windows match, repeat the request with the full title.
+
+Supported accessibility controls allow navigation, search, tabs, media and selected toggles. The agent checks the window after each action and stops after eight steps, on uncertainty or when manual input is needed. Stop with Esc, Ctrl + Shift + F12 or the tray. Stopping cannot undo completed actions or recall data already sent.
 
 ## Assistant tools and personality
 
@@ -41,11 +43,11 @@ Automatic mode uses OpenAI-style tool calls. Text model compatibility uses JSON 
 
 Under Assistant tools you can opt into Start menu searches and friend list sharing. With those options enabled the provider can receive matching app names and friend names or status summaries. Even without list sharing, the provider can check a friend named in conversation. The local time tool reads the PC clock.
 
-My shortcuts lets you describe when to use a trusted Windows application, shortcut or HTTPS page. The model sees saved names and descriptions. The app resolves the target locally. Review the target or message preview and confirm or cancel within 90 seconds. Confirmation opens one target or sends one message. Opening an app does not give Yumi control inside it.
+My shortcuts lets you describe when to use a trusted Windows application, shortcut or HTTPS page. The model sees saved names and descriptions. The app resolves the target locally. Only save shortcuts you trust.
 
 ## Talking to friends
 
-Use Settings > ZeroTier to add or remove rows, then save. Type or say “Tell Alex I am online”, “Message Alex: ready?” or “Let Alex know I will be late” in the main conversation. Check the recipient and wording, then say “send it” or use Send. Say “cancel” or click Cancel to discard it. Exact friend names work best. Recognized requests are handled locally. Unrecognized phrases can go to your chat provider.
+Use Settings > ZeroTier to add or remove rows, then save. Type or say “Tell Alex I am online”, “Message Alex: ready?” or “Let Alex know I will be late” in the main conversation. Direct requests send immediately. Model-written drafts wait for “send it”. Exact friend names work best. Recognized requests are handled locally. Unrecognized phrases can go to your chat provider.
 
 Incoming messages appear briefly at the side without opening a panel. Reading them aloud is a separate opt-in setting. Open Peers to select a friend and read the timestamped log. Up to 500 messages are held in memory across friends for this session.
 

@@ -1,4 +1,4 @@
-// Only explicit user requests can create a preview. Neither AI output nor peer text is parsed.
+// Only explicit user requests can address a message. Neither AI output nor peer text is parsed.
 function friendIntent(input,peers){
  const text=input.trim().replace(/^(?:hey[,\s]+)?yumi[,\s.!]+/i,'').replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'')
  const command=text.replace(/^let\s+(.+?)\s+know\s+/i,"tell $1 ")
