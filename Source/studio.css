@@ -150,3 +150,15 @@ section small{display:block;margin:9px 0}
 #previewBody{display:block;max-height:90px;white-space:pre-wrap;overflow:auto}
 #preview button{padding:9px 13px;border-radius:11px;font-size:13px;font-weight:600}
 #confirmDM{background:var(--lav);color:#261e31}
+
+.agentBox{background:#24212f;border:1px solid #ffffff12;border-radius:14px;padding:13px 15px;margin-top:9px}
+.agentBox summary{cursor:pointer;font-size:14px;color:#e9ddff;font-weight:600}
+.agentBox summary::marker{color:var(--lav)}
+#systemPrompt{display:block;width:100%;margin-top:7px;min-height:145px;max-height:420px;resize:vertical;line-height:1.55;border:1px solid #504761;background:#191720;color:#f6f1ff;border-radius:11px;padding:12px}
+#systemPrompt:focus{border-color:var(--lav)}
+.promptTools{display:flex;align-items:center;justify-content:space-between}
+.shortcut{border-top:1px solid var(--line);margin:12px 0;padding:0 0 7px}
+.shortcut button{margin-right:8px}
+#friendList .initial{position:relative}
+.reachable .initial:after,.uncertain .initial:after{position:absolute;content:'';bottom:-1px;right:-1px;border-radius:50%;width:9px;height:9px;background:#87e8b6;border:2px solid #272530}
+.uncertain .initial:after{background:#aaa3b6}

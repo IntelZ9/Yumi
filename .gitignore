@@ -39,3 +39,6 @@
 !/Source/network.cjs
 !/Source/friend-intent.js
 !/Source/friends.test.cjs
+
+!/Source/assistant.cjs
+!/Source/assistant.test.cjs

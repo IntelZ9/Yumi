@@ -226,13 +226,25 @@ click('ask',async()=>{
  if(document.body.classList.contains('focus'))return
  if(calling&&listening)return note('End the call before typing a new message.')
  const request=directRequest(a);if(request)return handleDirect(request)
- if(!config?.url||!config.model){tab('settings');return note('Enter your endpoint and model, then save.')}
  if(listening&&!calling)endCall()
  silence();busy=true;mood('Thinking…');window.yumiMotion.think(true)
  $('clear').disabled=true;$('prompt').value='';resizeInput();bubble('history',a,true);$('lastline').textContent=a;caption('…');note('')
  try{
- partial='';config.history=await run('chat',{text:a,stream:!config.auto&&!calling});historyView();connected(true);const reply=config.history.at(-1).content
- mood();speak(reply,false,true)
+  partial=''
+  let result=await run('assist',a)
+  if(!result){
+   if(!config?.url||!config.model)throw Error('Enter your endpoint and model in Settings first.')
+   result=await run('chat',{text:a,stream:!config.auto&&!calling})
+   connected(true)
+  }
+  config.history=result.history;historyView()
+  showStatus(result.results||result.observations)
+  let reply=config.history.at(-1).content
+  if(result.proposal){
+   preview(result.proposal)
+   reply+=' Say “confirm” or “cancel”.'
+  }
+  mood();speak(reply,false,true)
  }catch(e){if(calling)endCall();connected();mood();caption('');historyView();if(!$('prompt').value)$('prompt').value=a;resizeInput();throw e}
  finally{busy=false;window.yumiMotion.think(false);$('clear').disabled=false}
 })
@@ -280,6 +292,8 @@ function updateFriends(){
   const btn=make('button','friend'),count=unread.get(p.ip)||0
   btn.setAttribute('aria-pressed',String(selectedIP===p.ip))
   btn.append(make('span','initial',Array.from(p.name)[0].toUpperCase()),make('span','friendName',p.name))
+  const seen=presenceMap.get(p.name)
+  if(seen){const online=seen.state==='online';btn.classList.add(online?'reachable':'uncertain');btn.title=online?'Yumi replied within the last minute':'Not confirmed';btn.setAttribute('aria-label',p.name+' '+btn.title)}
   if(count)btn.append(make('span','unread',String(count)))
   btn.onclick=()=>{selectedIP=p.ip;unread.delete(p.ip);updateFriends();inbox()}
   list.append(btn)
@@ -320,20 +334,70 @@ function incoming({name,message,ip}){
  if(config.readMail&&!calling&&!listening&&!busy&&!pendingMessage&&!document.body.classList.contains('speaking'))speak(name+' says, '+message,false,false,true)
 }
 bridge.receive(incoming)
+let recentPeer=null
+const presenceMap=new Map()
+function showStatus(results){
+ if(!results?.length)return
+ const now=Date.now()
+ recentPeer=results.length===1?{name:results[0].name,at:now}:null
+ for(const result of results)presenceMap.set(result.name,{...result,at:now})
+ updateFriends()
+ setTimeout(()=>{for(const [name,item] of presenceMap)if(item.at===now)presenceMap.delete(name);updateFriends()},60000)
+}
+function addShortcut(item={}){
+ const row=make('div','shortcut')
+ for(const [key,title,placeholder] of [['name','Name','Movie night'],['description','When to use it','When I want to watch something'],['target','App or HTTPS link','https://… or browse below']]){
+  const label=make('label','',title),input=make('input',key)
+  input.value=item[key]||'';input.placeholder=placeholder
+  input.maxLength=key==='name'?64:key==='description'?240:2048
+  label.append(input);row.append(label)
+ }
+ const browse=make('button','','Browse apps'),remove=make('button','','Remove')
+ browse.onclick=async()=>{
+  try{
+   const file=await run('pickApp')
+   if(file){row.querySelector('.target').value=file.target;row.querySelector('.name').value||=file.name}
+  }catch{note('Could not open the app picker.')}
+ }
+ remove.onclick=()=>row.remove()
+ row.append(browse,remove);$('shortcuts').append(row)
+ return row
+}
+function readShortcuts(){
+ return Array.from($('shortcuts').children,row=>Object.fromEntries(['name','description','target'].map(key=>[key,row.querySelector('.'+key).value.trim()]))).filter(x=>x.name||x.target||x.description)
+}
+$('addShortcut').onclick=()=>addShortcut().querySelector('input').focus()
+$('systemPrompt').oninput=()=>$('promptCount').textContent=$('systemPrompt').value.length+' / 8000'
+$('resetPersona').onclick=()=>{$('systemPrompt').value=config.defaultPrompt||'';$('systemPrompt').oninput()}
+function agentSettings(s){
+ $('systemPrompt').value=s.systemPrompt||s.defaultPrompt||'';$('systemPrompt').oninput()
+ $('agentMode').value=s.agentMode||'auto'
+ $('allowApps').checked=!!s.allowApps
+ $('shareRoster').checked=!!s.shareRoster
+ $('presence').checked=s.presence!==false
+ $('shortcuts').replaceChildren();(s.shortcuts||[]).forEach(addShortcut)
+ presenceMap.clear();recentPeer=null
+ if(pendingMessage?.kind==='shortcut')preview(null)
+}
+
 function preview(value){
  clearTimeout(previewTimer)
- if(value)previewTimer=setTimeout(()=>{preview(null);caption('Message preview expired. Nothing sent.')},90000)
+ if(value)previewTimer=setTimeout(()=>{preview(null);caption('Preview expired. Nothing was run.')},90000)
  pendingMessage=value
  $('preview').hidden=!value
- $('previewTo').textContent=value?'To '+value.name:''
- $('previewBody').textContent=value?.message||''
+ const opening=value?.kind==='shortcut'
+ $('confirmDM').textContent=opening?'Open':'Send'
+ $('previewTo').textContent=value?(opening?'Open ':'To ')+value.name:''
+ $('previewBody').textContent=(opening?value.target:value?.message)||''
 }
 function directRequest(text){
  if(pendingMessage){
-  if(/^(?:yes(?:,? send it)?|send(?: it)?|confirm|go ahead)[.!?\s]*$/i.test(text))return {confirmed:pendingMessage}
+  if(/^(?:yes|confirm|go ahead)[.!?\s]*$/i.test(text)||(pendingMessage.kind==='shortcut'?/^(?:yes,? )?open(?: it)?[.!?\s]*$/i:/^(?:yes,? )?send(?: it)?[.!?\s]*$/i).test(text))return {confirmed:pendingMessage}
   if(/^(?:cancel(?: it)?|no|never mind|nevermind|don’t send it|don't send it)[.!?\s]*$/i.test(text))return {cancel:true}
   preview(null)
  }
+ if(recentPeer&&Date.now()-recentPeer.at<120000&&friends().some(p=>p.name===recentPeer.name))
+  text=text.replace(/^(tell|message|ask|text|dm) (him|her|them)\b/i,(_,verb)=>verb+' '+recentPeer.name)
  return friendIntent(text,friends())
 }
 async function handleDirect(request){
@@ -342,7 +406,12 @@ async function handleDirect(request){
  silence();busy=true;partial='';$('prompt').value='';resizeInput();note('')
  let reply
  try{
-  if(request.cancel){preview(null);reply='Message cancelled.'}
+  if(request.cancel){preview(null);reply='Cancelled.'}
+  else if(request.confirmed?.kind==='shortcut'){
+   preview(null)
+   try{const result=await run('launch',request.confirmed.id);config.history=result.history;historyView();reply=result.reply}
+   catch{reply='Could not open that shortcut. Check the target or ask again.'}
+  }
   else if(request.confirmed){
    const {ip,name,message}=request.confirmed
    preview(null)
@@ -369,11 +438,11 @@ function decide(text){
  handleDirect(directRequest(text)).catch(e=>note(e.message))
  if(draft){$('prompt').value=draft;resizeInput()}
 }
-$('confirmDM').onclick=()=>decide('send it')
+$('confirmDM').onclick=()=>decide('confirm')
 $('cancelDM').onclick=()=>decide('cancel')
 
 function render(s){
- config=s;connected();$('welcome').hidden=!!s.name
+ config=s;agentSettings(s);connected();$('welcome').hidden=!!s.name
  for(let k of ['name','model','url','voice','reference','transcript','tts'])$(k).value=s[k]||(k==='tts'?'fish':'')
  $('auto').checked=!!s.auto;$('readMail').checked=!!s.readMail
  for(let k of ['key','fish']){$(k).value='';$(k).placeholder=(k==='key'?s.hasKey:s.hasFish)?'Saved ••••••':'Optional';$(k+'Clear').checked=false}
@@ -387,7 +456,7 @@ function render(s){
 
 }
 click('save',async()=>{
- let a={auto:$('auto').checked,readMail:$('readMail').checked,keyClear:$('keyClear').checked,fishClear:$('fishClear').checked,peers:readFriends()}
+ let a={allowApps:$('allowApps').checked,systemPrompt:$('systemPrompt').value.trim(),agentMode:$('agentMode').value,shortcuts:readShortcuts(),shareRoster:$('shareRoster').checked,presence:$('presence').checked,auto:$('auto').checked,readMail:$('readMail').checked,keyClear:$('keyClear').checked,fishClear:$('fishClear').checked,peers:readFriends()}
  for(let k of ['name','model','url','voice','reference','transcript','tts','key','fish','ip'])a[k]=$(k).value.trim()
  if(!a.name)return note('Enter your name.')
  const first=!config.name;render(await run('settings',a));if(first){caption('Hey '+a.name+'!');tab()}note('Saved on this PC. '+config.status)
@@ -417,6 +486,9 @@ const ready=run('state').then(s=>{render(s);caption(s.name?'Hey '+s.name+'!':'He
 window.check=async()=>{
  await ready;let img=new Image();img.src='yumi.webp';await img.decode()
  const cleanProfile=config
+ if(!$('systemPrompt').value||$('agentMode').value!=='auto')throw Error('assistant settings')
+ $('systemPrompt').value='changed';$('resetPersona').click();if($('systemPrompt').value!==config.defaultPrompt)throw Error('persona reset')
+ $('addShortcut').click();if(!$('shortcuts').firstChild)throw Error('shortcut editor')
  const check=(ok,msg)=>{if(!ok)throw Error(msg)}
  const a={name:'Alex',ip:'127.0.0.2'},b={name:'Jo',ip:'127.0.0.3'}
  render({...config,peers:[a,b]});tab('settings')

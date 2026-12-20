@@ -11,6 +11,18 @@ A Windows x64 desktop companion with VRM animation, voice calls, local English d
 3. Use Avatar to load a VRM you have permission to use, or keep the included portrait. Ctrl + Shift + Y toggles the window.
 4. For direct messaging, select your own ZeroTier address on each PC. Enter the friend's name and their IPv4 address in separate fields on both PCs. Use Peers while both apps are open. Only use this on a trusted network. Yumi accepts messages from configured IPs on TCP 47831 without additional authentication.
 
+## Assistant tools and personality
+
+Change the system prompt under Settings > Personality & system prompt. Save to apply it to future chat requests. The prompt goes to the configured model. Keep secrets out of it.
+
+Yumi can combine tool results with conversation history. Try asking whether a friend is around, then asking Yumi to invite them to play. A status check asks the paired Yumi app for a response. Both copies need this feature, mutual pairing and status sharing. No reply is inconclusive. An online badge lasts one minute.
+
+Automatic mode uses OpenAI-style tool calls. Text model compatibility uses JSON instructions instead. Local commands only keeps simple status and direct messaging available without model tools. Tool selection and conversational phrasing depend on your model.
+
+Under Assistant tools you can opt into Start menu searches and friend list sharing. With those options enabled the provider can receive matching app names and friend names or status summaries. Even without list sharing, the provider can check a friend named in conversation. The local time tool reads the PC clock.
+
+My shortcuts lets you describe when to use a trusted Windows application, shortcut or HTTPS page. The model sees saved names and descriptions. The app resolves the target locally. Review the target or message preview and confirm or cancel within 90 seconds. Confirmation opens one target or sends one message. Opening an app does not give Yumi control inside it.
+
 ## Talking to friends
 
 Use Settings > ZeroTier to add or remove rows, then save. Type or say “Tell Alex I am online”, “Message Alex: ready?” or “Let Alex know I will be late” in the main conversation. Check the recipient and wording, then say “send it” or use Send. Say “cancel” or click Cancel to discard it. Exact friend names work best. Recognized requests are handled locally. Unrecognized phrases can go to your chat provider.

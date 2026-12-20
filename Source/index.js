@@ -1,6 +1,7 @@
 const {app,BrowserWindow,ipcMain,safeStorage,dialog,globalShortcut}=require('electron')
 const fs=require('fs'),path=require('path'),os=require('os'),http=require('http'),net=require('net')
 const {validateEndpoint,localPost,chatURL}=require('./network.cjs')
+const assistant=require('./assistant.cjs')
 let activeSession=false
 const root=__dirname, test=process.argv.includes('--check')
 const workspace=app.isPackaged&&fs.existsSync(path.join(process.resourcesPath,'workspace-mode'))
@@ -15,7 +16,7 @@ function save(){
 }
 function addresses(){return Object.entries(os.networkInterfaces()).filter(([k])=>/zerotier/i.test(k)).flatMap(([,a])=>a.filter(i=>i.family==='IPv4').map(i=>i.address))}
 const defaultVRM=()=>path.join(home,fs.existsSync(path.join(home,'YumiCustom.vrm'))?'YumiCustom.vrm':'Yumi.vrm')
-function state(){let {key,fish,vrm,...rest}=s;return {...rest,hasKey:!!key,hasFish:!!fish,avatar:vrm!==false&&!!(vrm||fs.existsSync(defaultVRM())),ips:addresses(),status}}
+function state(){let {key,fish,vrm,...rest}=s;return {...rest,defaultPrompt:assistant.DEFAULT_PROMPT,hasKey:!!key,hasFish:!!fish,avatar:vrm!==false&&!!(vrm||fs.existsSync(defaultVRM())),ips:addresses(),status}}
 function secret(k){return s[k]?safeStorage.decryptString(Buffer.from(s[k],'base64')):''}
 const port=47831
 function listen(){
@@ -27,6 +28,7 @@ function listen(){
  return new Promise(resolve=>{
  let srv=server=http.createServer((req,res)=>{
  let i=s.peers.findIndex(p=>p.ip===req.socket.remoteAddress)
+ if(assistant.serve(req,res,i>=0,s.presence!==false))return
  if(i<0||req.method!=='POST'||req.url!='/yumi'||req.headers.origin||req.headers['content-type']!=='application/json'||!(Number(req.headers['content-length'])<=4096)){res.writeHead(403).end();return}
  let data='';req.setEncoding('utf8');req.on('data',d=>data+=d)
  req.on('end',()=>{try{
@@ -69,7 +71,7 @@ async function post(url,key,body,headers={}){
  return res
 }
 const {recognize,stopListening}=require('./local-speech.cjs')
-async function chatResult(url,key,request,stream){
+async function chatResult(url,key,request,stream,full=false){
  const send=stream=>post(url,key,{...request,stream})
  let res
  try{res=await send(stream)}
@@ -77,7 +79,7 @@ async function chatResult(url,key,request,stream){
   if(!stream||!/(HTTP 400|HTTP 422)\./.test(e.message))throw e
   res=await send(false)
  }
- if(!res.headers.get('content-type')?.includes('text/event-stream'))return (await res.json()).choices?.[0]?.message?.content
+ if(!res.headers.get('content-type')?.includes('text/event-stream')){const message=(await res.json()).choices?.[0]?.message;return full?message:message?.content}
  let line='',content='',closed=false
  const decode=new TextDecoder()
  function event(raw){
@@ -103,13 +105,95 @@ async function chatResult(url,key,request,stream){
  }
  if(!closed)event(line+decode.decode())
  if(!closed)throw Error('Chat ended before the reply finished.')
- return content
+ return full?{content}:content
 }
+const peersNow=()=>s.peers.filter(p=>p.name&&p.ip)
+function startMenu(){
+ const found=[]
+ function visit(dir,depth){
+  if(depth>5)return
+  let entries;try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}
+  for(const entry of entries){
+   const target=path.join(dir,entry.name)
+   if(entry.isDirectory())visit(target,depth+1)
+   else if(entry.isFile()&&/\.lnk$/i.test(entry.name)&&!/uninstall|remove|setup/i.test(entry.name))found.push({name:path.parse(entry.name).name,target})
+  }
+ }
+ for(const root of [process.env.APPDATA,process.env.ProgramData])if(root)visit(path.join(root,'Microsoft/Windows/Start Menu/Programs'),0)
+ return found
+}
+const chosen=new Set()
+function shortcuts(rows){
+ const names=new Set()
+ return rows.map(({name,description,target})=>{
+  const id=assistant.norm(name)
+  if(!id||names.has(id)||name.length>64||description.length>240)throw Error('Choose a unique, short name for each shortcut.')
+  names.add(id)
+  if(/^https:\/\//i.test(target)){
+   const url=new URL(target)
+   if(url.username||url.password)throw Error('Use an HTTPS link without credentials.')
+   target=url.href
+  }else if(!path.isAbsolute(target)||!/\.(exe|lnk)$/i.test(target)||(!chosen.has(target)&&!s.shortcuts?.some(x=>x.target===target)))throw Error('Choose an app with Browse or paste an HTTPS URL.')
+  return {name,description,target}
+ })
+}
+let lastFriend='',lastCheck=0,staged=null,revision=0
+function recent(){return Date.now()-lastCheck<120000?lastFriend:''}
+function context(text){
+ const peers=peersNow(),interfaces=os.networkInterfaces()
+ const mentioned=name=>[text,...s.history.filter(m=>m.role==='user'&&!m.local).slice(-4).map(m=>m.content)].some(t=>assistant.norm(t).includes(assistant.norm(name)))
+ let menus
+ const ctx={apps:s.allowApps?()=>menus??=startMenu():null,peers,local:online&&addresses().includes(online)?online:'',port,interfaces,shortcuts:s.shortcuts||[],share:!!s.shareRoster,mentioned}
+ ctx.status=plan=>assistant.perform(plan,ctx)
+ return ctx
+}
+function remember(result){
+ if(result?.length){
+  lastFriend=result.length===1?result[0].name:''
+  lastCheck=Date.now()
+ }
+}
+function record(text,reply,local=false){
+ const extra=local?{local:true}:{}
+ s.history.push({role:'user',content:text,...extra},{role:'assistant',content:reply,...extra})
+ s.history=s.history.slice(-200);save()
+}
+async function assist(text){
+ staged=null
+ const ctx=context(text)
+ const plan=assistant.parse(text,ctx.peers,recent())
+ if(!plan)return null
+ const stamp=revision
+ const result=await ctx.status(plan)
+ if(stamp!==revision)throw Error('Settings changed. Retry.')
+ remember(result.results)
+ record(text,result.reply,true)
+ return {...result,history:s.history}
+}
+async function launch(id){
+ const item=staged
+ staged=null
+ if(!item||item.id!==id||item.expires<Date.now()||!(item.installed?(s.allowApps&&startMenu().some(x=>x.name===item.name&&x.target===item.target)):s.shortcuts?.some(x=>x.name===item.name&&x.target===item.target)))throw Error('That preview expired. Ask again.')
+ const {shell}=require('electron')
+ if(item.target.startsWith('https://'))await shell.openExternal(item.target)
+ else if(await shell.openPath(item.target))throw Error('Could not open that app.')
+ const reply='Opened '+item.name+'.'
+ record('Open '+item.name,reply,true)
+ return {reply,history:s.history}
+}
+
 async function action(op,a){
  switch(op){
  case 'listen':return recognize(a)
  case 'cancelListen':stopListening();return true
  case 'state':return state()
+ case 'assist':return assist(a)
+ case 'launch':return launch(a)
+ case 'pickApp':{
+  const d=await dialog.showOpenDialog(win,{title:'Choose a trusted application',filters:[{name:'Windows app or shortcut',extensions:['exe','lnk']}],properties:['openFile']})
+  if(d.canceled)return null
+  const target=d.filePaths[0];chosen.add(target);return {target,name:path.parse(target).name}
+ }
  case 'settings':{
  if(a.url)validateEndpoint(a.url,os.networkInterfaces())
  if(a.ip&&!addresses().includes(a.ip))throw Error('Select your ZeroTier adapter.')
@@ -120,18 +204,33 @@ async function action(op,a){
   if(names.has(key)||ips.has(p.ip))throw Error('Use a different name and IPv4 address for each friend.')
   names.add(key);ips.add(p.ip)
  }
- const next={...s}
+ const systemPrompt=(a.systemPrompt||'').trim()
+ if(systemPrompt.length>8000)throw Error('Keep your system prompt under 8,001 characters.')
+ const next={...s,allowApps:!!a.allowApps,systemPrompt,shortcuts:shortcuts(a.shortcuts||[]),shareRoster:!!a.shareRoster,presence:a.presence!==false,agentMode:['off','text'].includes(a.agentMode)?a.agentMode:'auto'}
+ revision++;staged=null;lastFriend='';chosen.clear()
  for(let k of ['name','model','url','voice','ip','peers','auto','readMail','tts','reference','transcript'])next[k]=a[k]
  for(let k of ['key','fish'])if(a[k])next[k]=safeStorage.encryptString(a[k]).toString('base64');else if(a[k+'Clear']||k==='key'&&s.url!==a.url)delete next[k]
  s=next;save();await listen();return state()}
- case 'clear':s.history=[];save();return []
+ case 'clear':revision++;lastFriend='';staged=null;s.history=[];save();return []
  case 'chat':{
  if(!s.url||!s.model)throw Error('Set a base URL and model under Settings first.')
  const endpoint=s.url,model=s.model;const user={role:'user',content:typeof a==='string'?a:a.text}
- let content=await chatResult(chatURL(s.url),secret('key'),{model:s.model,messages:[{role:'system',content:'You are Yumi, a playful, warm, slightly sarcastic English-speaking gaming companion. You are chatting with '+s.name+'. Keep answers conversational. Never claim to send messages or see other devices. The app handles direct requests like Tell Luca I am free, with a separate confirmation.'},...s.history.slice(-24),user]},!!a?.stream)
- if(endpoint!==s.url||model!==s.model)throw Error('Settings changed. Retry.');
+ const stamp=revision;staged=null
+ const messages=s.history.filter(m=>!m.local||s.shareRoster).slice(-24).map(({role,content})=>({role,content}))
+ const request={model:s.model,messages:[{role:'system',content:assistant.system(s)},...messages,user]}
+ const complete=body=>{if(stamp!==revision)throw Error('Settings changed. Retry.');return chatResult(chatURL(endpoint),secret('key'),body,false,true)}
+ const result=s.agentMode==='off'?{content:await chatResult(chatURL(endpoint),secret('key'),request,!!a?.stream)}:await assistant.reason(request,complete,context(user.content),s.agentMode)
+ if(stamp!==revision||endpoint!==s.url||model!==s.model)throw Error('Settings changed. Retry.')
+ const {content,observations,proposal}=result
  if(typeof content!=='string'||!content.trim())throw Error('No chat text returned.')
- s.history.push(user,{role:'assistant',content});s.history=s.history.slice(-200);save();return s.history}
+ remember(observations)
+ if(proposal?.kind==='shortcut'){
+  proposal.id=require('node:crypto').randomUUID()
+  staged={...proposal,expires:Date.now()+90000}
+ }
+ record(user.content,content)
+ return typeof a==='string'?s.history:{history:s.history,observations,proposal}}
+
  case 'speak':{
  if(s.tts==='local'&&s.reference)try{const r=await post('http://127.0.0.1:9880/tts','',{text:a,text_lang:'en',ref_audio_path:s.reference,prompt_text:s.transcript||'',prompt_lang:'en',media_type:'wav'});if(r.headers.get('content-type')?.includes('audio'))return await r.arrayBuffer()}catch{}
  if(!s.fish)throw Error('No voice available. Add a Fish Audio API key.')
