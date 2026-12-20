@@ -1,0 +1,26 @@
+{
+  "name": "yumi",
+  "version": "0.3.0",
+  "description": "Yumi desktop companion",
+  "main": "index.js",
+  "scripts": {
+    "test": "node test.cjs && node updates.test.cjs",
+    "start": "electron .",
+    "release": "node ../Tools/release.cjs",
+    "viewer": "esbuild viewer.mjs --bundle --platform=browser --outfile=viewer.js",
+    "prestart": "npm run viewer",
+    "prerelease": "npm run viewer"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@pixiv/three-vrm": "^3.6.1",
+    "electron": "^45.8.2",
+    "electron-updater": "6.8.11",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0",
+    "ws": "^8.23.4"
+  }
+}

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data:; media-src blob:">
+<title>Yumi • Desktop companion</title><link rel="stylesheet" href="studio.css"></head>
+<body>
+<main id="stage">
+<div id="art" hidden></div><canvas hidden aria-label="Yumi, drag to orbit and scroll to zoom"></canvas>
+<header><div class="brand"><small>PROJECT</small>YUMI<i>.</i></div><span class="slash">/</span><span>Your conversation</span>
+<button id="connection" data-open="settings"><em></em><span id="linkText">Starting</span></button></header>
+<div id="intro"><h1>Yumi<i>.</i></h1><p id="mood">Here with you</p></div>
+<div id="dock">
+<button id="subtitle" data-open="chat" aria-label="Read the full conversation"></button>
+<div id="voicebar">
+<button id="last" data-open="chat" title="Open conversation"><span id="waveform" aria-hidden="true"></span><span id="lastline"></span></button>
+<div id="callbar"><button id="inputName" title="Default Windows microphone · Voice settings"><span id="deviceLabel">Default microphone</span><span data-icon="chevron"></span></button><button id="call">Start call</button></div>
+</div>
+<div id="callhint">Hands-free voice call</div>
+<div id="compose">
+<button id="plus" data-icon="plus" title="Quick actions"></button>
+<textarea id="prompt" placeholder="Say something…" aria-label="Message Yumi" rows="1" spellcheck="true"></textarea>
+<button id="camera" data-icon="camera" title="Change camera framing"></button>
+<button id="mic" data-icon="mic" title="Dictate a message"></button>
+<button id="ask" data-icon="up" title="Send message"></button>
+</div>
+<div id="keys">ENTER TO SEND<span id="stopwrap" hidden><button id="stop">Stop voice</button></span></div>
+<div id="quick" hidden><button data-open="chat" data-icon="history">Chat history</button><button data-open="avatar" data-icon="cube">Avatar & animations</button><button data-open="peers" data-icon="users">Message a friend</button><button id="reset" data-icon="focus">Reset camera</button></div>
+</div>
+</main>
+<nav id="rail" aria-label="Main navigation">
+<button id="menu" data-icon="menu" title="Toggle menu">Menu</button>
+<div class="block">
+<button data-open="peers" data-icon="users" title="Peers">Peers</button>
+<button id="home" data-icon="chat" title="Conversation" class="selected">Conversation</button>
+<button data-open="avatar" data-icon="cube" title="Avatar & animations">Avatar</button>
+<button data-open="chat" data-icon="history" title="Chat history">History</button>
+</div>
+<div class="block bottom">
+<button data-open="sound" data-icon="sound" title="Sound manager">Sound</button>
+<button data-open="settings" data-icon="settings" title="Settings">Settings</button>
+<button id="pin" data-icon="pin" title="Keep window on top">Pin window</button>
+<button id="cc" data-icon="cc" title="Toggle captions">Captions</button>
+<button id="focus" data-icon="eye" title="Hide controls · Esc to restore">Focus view</button>
+</div>
+<span id="footdot"></span>
+</nav>
+<div id="backdrop" hidden></div>
+<aside id="panel" hidden>
+<button id="close" title="Close panel" data-icon="close"></button>
+<section id="chat" hidden><h2>Chat history</h2><div class="log" id="history"></div><div class="bar"><button id="clear">Clear history</button><button data-open="home" class="primary">Back to chat</button></div></section>
+<section id="peers" hidden><h2>Direct messages</h2><small id="status"></small><label>To<select id="target"></select></label><div class="log" id="inbox"></div><footer><textarea rows="2" maxlength="800" id="msg" placeholder="Want to play Nightreign?"></textarea><button id="send" class="primary">Send ↑</button></footer></section>
+<section id="avatar" hidden><h2>Avatar</h2>
+<div class="overline" id="mode"></div><small id="modelHint" hidden>Choose a VRM file from this PC to enable 3D motion and lip sync.</small><p id="avatar-credit"></p>
+<div class="row"><button id="pick">Load VRM</button><button id="portrait" hidden>Portrait</button></div>
+<div id="cameraTools"><hr><b>Camera</b><div class="row frames"><button data-frame="0">Close-up</button><button data-frame="1">Half body</button><button data-frame="2">Full body</button></div>
+<small>Drag to orbit · Scroll to zoom</small>
+</div><div id="animations"><hr><b>Animations</b><select id="gesture" hidden><option value="" selected disabled>Play animation</option></select><div id="gestures"></div><hr><b>Expressions</b><div id="expressions"></div></div></section>
+<section id="sound" hidden><h2>Sound manager</h2>
+<div class="audioCard"><b>Microphone</b>
+<label>Input device<select id="inputDevice"><option value="">Default microphone</option></select></label>
+<div class="row"><button id="monitor">Test mic</button><button id="dictateTest">Test dictation</button><div class="meter"><div id="level"></div></div></div><small id="soundInfo" role="status"></small>
+</div>
+<div class="audioCard"><b>Speakers & headphones</b>
+<label>Output device<select id="outputDevice"><option value="">Default speakers</option></select></label>
+<label class="tune">Volume<input type="range" min="0" max="100" step="1" id="volume"><output id="volumeValue"></output></label>
+<button id="tone">Play test sound</button></div>
+<div class="row"><button id="refresh">Refresh devices</button><button id="identify" hidden>Allow mic access</button></div>
+
+<hr><b>Subtitles</b>
+<label class="tune">Text speed<input type="range" min="50" max="200" step="5" id="speed"><output id="speedValue"></output></label>
+<small>Spoken replies follow the audio. Text speed applies when voice is off.</small>
+<button data-open="settings">Voice settings</button></section>
+<section id="settings" hidden><h2>Companion settings</h2><small role="status" id="updateStatus"></small>
+<div id="welcome" class="audioCard" hidden><b>Welcome to Yumi</b><small>Enter your name and save to get started. For chat, add your provider’s /v1 URL, model and API key. Voice and ZeroTier are optional.</small><small>Choose a 3D model later in Avatar → Load VRM.</small></div><label>Your name<input id="name" maxlength="40"></label>
+<hr><b>OpenAI-compatible chat</b><label>Base URL<input id="url" placeholder="https://your-provider.com/v1"></label>
+<div class="row"><label>API key<input id="key" type="password"></label><label>Model name<input id="model"></label></div>
+<label><input type="checkbox" id="keyClear"> Forget saved key</label>
+<hr><b>Animation</b><label class="tune">Expression<input type="range" min="0.5" max="1.5" step="0.05" id="face"><output id="faceValue"></output></label><label class="tune">Lip movement<input type="range" min="0.5" max="2" step="0.05" id="amount"><output id="amountValue"></output></label><label class="tune">Body sway<input type="range" min="0.5" max="1.5" step="0.05" id="motion"><output id="motionValue"></output></label><hr><b>Voice</b><label>Provider<select id="tts"><option value="fish">Fish Audio</option><option value="local">Local GPT-SoVITS → Fish Audio fallback</option></select></label>
+<details><summary>Local voice • GPT-SoVITS on port 9880</summary><label>Reference WAV path<input id="reference"></label><label>English transcript<input id="transcript"></label></details><div class="row"><label>Fish API key<input id="fish" type="password"></label><label>Voice ID<input id="voice" placeholder="Default voice"></label></div>
+<label><input type="checkbox" id="fishClear"> Forget Fish key</label>
+<div><small>Fish Audio uses S3 Pro Free for testing, subject to fair-use limits. No paid retries.</small></div><button id="testVoice">Test saved voice</button><label><input type="checkbox" id="auto"> Speak replies and incoming messages</label>
+<hr><b>ZeroTier</b><label>This PC<select id="ip"></select></label>
+<div class="row"><label>Friend 1<input id="n0"></label><label>ZeroTier IPv4<input id="p0"></label></div>
+<div class="row"><label>Friend 2<input id="n1"></label><label>ZeroTier IPv4<input id="p1"></label></div>
+<div class="bar"><button class="primary" id="save">Save settings</button></div></section>
+</aside>
+<div id="note" role="status"></div>
+<script src="viewer.js"></script><script src="sound-panel.js" defer></script><script src="ui.js"></script></body></html>

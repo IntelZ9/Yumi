@@ -1,0 +1,161 @@
+const {app,BrowserWindow,ipcMain,safeStorage,dialog,globalShortcut}=require('electron')
+const fs=require('fs'),path=require('path'),os=require('os'),http=require('http'),net=require('net')
+let activeSession=false
+const root=__dirname, test=process.argv.includes('--check')
+const workspace=app.isPackaged&&fs.existsSync(path.join(process.resourcesPath,'workspace-mode'))
+const home=!app.isPackaged?root:workspace?path.resolve(process.resourcesPath,'../../Workspace/Source'):app.getPath('userData')
+const file=path.join(home,'private','state.json')
+const report=()=>path.join(app.isPackaged?app.getPath('userData'):root,'check.log')
+let win,server,online='',status='Offline',s={name:'',peers:[{},{}],history:[],auto:false}
+function save(){
+ fs.mkdirSync(path.dirname(file),{recursive:true})
+ fs.writeFileSync(file+'.tmp',JSON.stringify(s,null,2))
+ fs.renameSync(file+'.tmp',file)
+}
+function addresses(){return Object.entries(os.networkInterfaces()).filter(([k])=>/zerotier/i.test(k)).flatMap(([,a])=>a.filter(i=>i.family==='IPv4').map(i=>i.address))}
+const defaultVRM=()=>path.join(home,fs.existsSync(path.join(home,'YumiCustom.vrm'))?'YumiCustom.vrm':'Yumi.vrm')
+function state(){let {key,fish,vrm,...rest}=s;return {...rest,hasKey:!!key,hasFish:!!fish,avatar:vrm!==false&&!!(vrm||fs.existsSync(defaultVRM())),ips:addresses(),status}}
+function secret(k){return s[k]?safeStorage.decryptString(Buffer.from(s[k],'base64')):''}
+const port=47831
+function listen(){
+ let ip=s.ip
+ if(server&&online===ip)return
+ if(server)server.close()
+ server=null;online='';status='Offline'
+ if(!ip||!addresses().includes(ip))return
+ return new Promise(resolve=>{
+ let srv=server=http.createServer((req,res)=>{
+ let i=s.peers.findIndex(p=>p.ip===req.socket.remoteAddress)
+ if(i<0||req.method!=='POST'||req.url!='/yumi'||req.headers.origin||req.headers['content-type']!=='application/json'||!(Number(req.headers['content-length'])<=4096)){res.writeHead(403).end();return}
+ let data='';req.setEncoding('utf8');req.on('data',d=>data+=d)
+ req.on('end',()=>{try{
+ let {message}=JSON.parse(data)
+ if(typeof message!=='string'||!message.trim()||message.length>800)throw Error()
+ if(win.isMinimized())win.restore()
+ win.showInactive();win.flashFrame(true)
+ activeSession=true
+ win.webContents.send('incoming',{i,name:s.peers[i].name,ip:req.socket.remoteAddress,message})
+ res.writeHead(200).end()
+ }catch{res.writeHead(400).end()}})
+ })
+ srv.on('error',e=>{status=e.code;resolve()})
+ srv.listen(port,ip,()=>{online=ip;status='Connected to ZeroTier';resolve()})
+ })
+}
+function send(i,message){
+ if(!online||!s.peers[i]?.ip)throw Error('Configure both ZeroTier addresses first.')
+ if(!message.trim()||message.length>800)throw Error('Enter 1–800 characters.')
+ const data=JSON.stringify({message})
+ return new Promise((ok,fail)=>{
+ let r=http.request({hostname:s.peers[i].ip,port,localAddress:online,path:'/yumi',method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(data)}},res=>{res.resume();res.statusCode===200?ok(true):fail(Error('Peer rejected message. Check pairing.'))})
+ r.setTimeout(6000,()=>r.destroy(Error('Peer did not respond.')))
+ r.on('error',fail);r.end(data)
+ })
+}
+async function post(url,key,body,headers={}){
+ const res=await fetch(url,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{}),...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)})
+ if(!res.ok && url==='https://api.fish.audio/v1/tts'){
+ const detail=await res.text().catch(()=>'')
+ const hints={
+  400:/model/i.test(detail)?'Model unavailable. Check Fish model support.':'Check your Voice ID and request format.',
+  401:'Check your Fish developer API key.',402:'API credit or key spending limit reached. Check the Fish developer dashboard.',
+  403:'Check key permissions and voice access.',404:'Voice or endpoint unavailable. Check the Voice ID.',
+  422:'Check the Voice ID and model.',429:'Request limit reached. Wait before retrying.'
+ }
+ throw Error('Fish Audio '+headers.model+' HTTP '+res.status+'. '+(hints[res.status]||'Try again later.'))
+ }
+ if(!res.ok)throw Error('Provider returned HTTP '+res.status+'. Check settings and credit balance.')
+ return res
+}
+const {recognize,stopListening}=require('./local-speech.cjs')
+async function chatResult(url,key,request,stream){
+ const send=stream=>post(url,key,{...request,stream})
+ let res
+ try{res=await send(stream)}
+ catch(e){
+  if(!stream||!/(HTTP 400|HTTP 422)\./.test(e.message))throw e
+  res=await send(false)
+ }
+ if(!res.headers.get('content-type')?.includes('text/event-stream'))return (await res.json()).choices?.[0]?.message?.content
+ let line='',content='',closed=false
+ const decode=new TextDecoder()
+ function event(raw){
+  if(!raw.startsWith('data:'))return
+  const text=raw.slice(5).trim()
+  if(!text)return
+  if(text==='[DONE]'){closed=true;return}
+  const parsed=JSON.parse(text)
+  if(parsed.error)throw Error('Chat stream interrupted.')
+  const choice=parsed.choices?.[0]
+  const chunk=choice?.delta?.content??choice?.message?.content
+  if(typeof chunk==='string'&&chunk){
+   content+=chunk
+   if(stream&&win&&!win.isDestroyed())win.webContents.send('reply-part',chunk)
+  }
+  if(choice?.finish_reason)closed=true
+ }
+ for await (const block of res.body){
+  const rows=(line+decode.decode(block,{stream:true})).split(/\r?\n/)
+  line=rows.pop()
+  for(const row of rows)event(row)
+  if(closed)break
+ }
+ if(!closed)event(line+decode.decode())
+ if(!closed)throw Error('Chat ended before the reply finished.')
+ return content
+}
+async function action(op,a){
+ switch(op){
+ case 'listen':return recognize(a)
+ case 'cancelListen':stopListening();return true
+ case 'state':return state()
+ case 'settings':{
+ if(a.url){const u=new URL(a.url);if(u.username||u.password||u.search||u.hash||!(u.protocol==='https:'||u.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(u.hostname)))throw Error('Use HTTPS or a local HTTP endpoint.')}
+ if(a.ip&&!addresses().includes(a.ip))throw Error('Select your ZeroTier adapter.')
+ for(let p of a.peers)if(p.ip&&(!p.name||!net.isIPv4(p.ip)||p.ip===a.ip||a.peers.filter(x=>x.ip===p.ip).length>1))throw Error('Check friend names and unique IPv4 addresses.')
+ const next={...s}
+ for(let k of ['name','model','url','voice','ip','peers','auto','tts','reference','transcript'])next[k]=a[k]
+ for(let k of ['key','fish'])if(a[k])next[k]=safeStorage.encryptString(a[k]).toString('base64');else if(a[k+'Clear']||k==='key'&&s.url!==a.url)delete next[k]
+ s=next;save();await listen();return state()}
+ case 'clear':s.history=[];save();return []
+ case 'chat':{
+ if(!s.url||!s.model)throw Error('Set a base URL and model under Settings first.')
+ const endpoint=s.url,model=s.model;const user={role:'user',content:typeof a==='string'?a:a.text}
+ let content=await chatResult(s.url.replace(/\/+$/,'')+'/chat/completions',secret('key'),{model:s.model,messages:[{role:'system',content:'You are Yumi, a playful, warm, slightly sarcastic English-speaking gaming companion. You are chatting with '+s.name+'. Keep answers conversational. Never claim to send messages or see other devices. Suggest using the Peers tab for invitations.'},...s.history.slice(-24),user]},!!a?.stream)
+ if(endpoint!==s.url||model!==s.model)throw Error('Settings changed. Retry.');
+ if(typeof content!=='string'||!content.trim())throw Error('No chat text returned.')
+ s.history.push(user,{role:'assistant',content});s.history=s.history.slice(-200);save();return s.history}
+ case 'speak':{
+ if(s.tts==='local'&&s.reference)try{const r=await post('http://127.0.0.1:9880/tts','',{text:a,text_lang:'en',ref_audio_path:s.reference,prompt_text:s.transcript||'',prompt_lang:'en',media_type:'wav'});if(r.headers.get('content-type')?.includes('audio'))return await r.arrayBuffer()}catch{}
+ if(!s.fish)throw Error('No voice available. Add a Fish Audio API key.')
+ return await (await post('https://api.fish.audio/v1/tts',secret('fish'),{text:a,format:'mp3',...(s.voice?{reference_id:s.voice}:{})},{model:'s3-pro-free'})).arrayBuffer()}
+ case 'pick':{
+ const d=await dialog.showOpenDialog(win,{filters:[{name:'VRM avatar',extensions:['vrm']}]})
+ if(!d.canceled){s.vrm=d.filePaths[0];save()}return state().avatar}
+ case 'avatar':return s.vrm===false?null:fs.readFileSync(s.vrm||defaultVRM())
+ case 'portrait':s.vrm=false;save();return
+ case 'send':return send(a.i,a.message)
+ case 'hide':win.hide();return
+ case 'pin':win.setAlwaysOnTop(!win.isAlwaysOnTop());return win.isAlwaysOnTop()
+ }}
+if(!test&&!app.requestSingleInstanceLock())app.quit()
+else app.whenReady().then(async()=>{
+ if(!test&&fs.existsSync(file))s=JSON.parse(fs.readFileSync(file,'utf8'))
+ if(app.isPackaged)app.setAppUserModelId('com.yumi.companion')
+ if(!test)await listen()
+ win=new BrowserWindow({width:1130,height:756,minWidth:920,minHeight:660,backgroundColor:'#15141d',autoHideMenuBar:true,show:!test,webPreferences:{preload:path.join(root,'preload.js'),contextIsolation:true,sandbox:true,nodeIntegration:false}})
+ win.on('closed',stopListening);win.on('hide',stopListening);win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+ win.webContents.on('will-navigate',e=>e.preventDefault())
+ ipcMain.once('yumi-active',()=>{activeSession=true})
+ ipcMain.handle('yumi',(_,op,a)=>action(op,a))
+ if(!test){app.on('second-instance',()=>win.show());globalShortcut.register('CommandOrControl+Shift+Y',()=>win.isVisible()&&!win.isMinimized()?win.hide():win.show())}
+ await win.loadFile(path.join(root,'index.html'))
+ if(!test && app.isPackaged && !workspace){
+   const publish=msg=>{if(!win.isDestroyed())win.webContents.send('update-status','Yumi v'+app.getVersion()+' · '+msg)}
+   try {
+     await require('./updates.cjs').start({busy:()=>activeSession||win.isDestroyed(),publish})
+   } catch { publish('Updates unavailable. Will retry next launch.') }
+ } else if (!test) win.webContents.send('update-status','Yumi v'+app.getVersion()+' · Development copy')
+ if(test){try{let result=await win.webContents.executeJavaScript('window.check()');if(app.isPackaged){const client=require('./updates.cjs').client();result.updater=client.currentVersion.version}fs.writeFileSync(report(),JSON.stringify(result))}catch(e){fs.writeFileSync(report(),String(e))}app.quit()}
+})
+app.on('window-all-closed',()=>app.quit())

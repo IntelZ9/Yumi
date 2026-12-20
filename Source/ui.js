@@ -1,0 +1,307 @@
+const $=id=>document.getElementById(id),run=bridge.run
+let config,dispose,ctx,player,events=[],canvas=document.querySelector('canvas')
+let requestId=0
+const paths={
+ sound:'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
+ menu:'M4 6h16M4 12h11M4 18h16',
+ users:'M14 20v-1a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v1 M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 4a3.5 3.5 0 0 1 0 7 M17 14q5 1 5 6',
+ chat:'M21 11.5a9 9 0 0 1-12.5 8.3L3 21l1.3-5A9 9 0 1 1 21 11.5Z M8 10h8M8 14h5',
+ cube:'M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5M12 12v10',
+ camera:'M3 7h4l2-3h6l2 3h4q1 0 1 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 1-2Z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+ history:'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2',
+ settings:'M9 3l.7-1h4.6l.6 2 2.2 1.3 2.4-.3 2.2 3.8-1.6 2V13l1.6 2.2-2.2 3.8-2.4-.3-2.2 1.3-.6 2H9.7L9 20l-2-1.3-2.5.3-2.2-3.8L4 13v-2L2.3 8.8 4.5 5l2.4.3L9 4z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+ pin:'M14 3l7 7-3 1-4 4v4l-9-9h4l4-4z M9 15l-6 6',
+ cc:'M5 5h14q3 0 3 3v8q0 3-3 3H5q-3 0-3-3V8q0-3 3-3 M10 10a2.8 2.8 0 1 0 0 4 M18 10a2.8 2.8 0 1 0 0 4',
+ eye:'M2 12Q12-3 22 12 12 27 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ mic:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 11v1a7 7 0 0 0 14 0v-1M12 19v3',
+ up:'M12 20V4m-7 7 7-7 7 7',close:'M5 5l14 14M19 5 5 19',plus:'M4 12h16M12 4v16',
+ chevron:'M6 9l6 6 6-6',focus:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0'}
+for(let b of document.querySelectorAll('[data-icon]')){
+ b.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[b.dataset.icon]+'"/></svg>')
+ if(b.title)b.setAttribute('aria-label',b.title)
+}
+for(let [n,v] of [5,10,16,9,20,13,7,14,9,5].entries()){
+ let i=document.createElement('i');i.style.height=v+'px';i.style.animationDelay=-n*.126+'s';$('waveform').append(i)
+}
+let opened='',captions=localStorage.getItem('yumi.captions')!=='off',timer,frameNo=0,calling=false,busy=false,listening=false,session=0,speechRun=0
+function note(t){clearTimeout(timer);$('note').textContent=t;if(t)timer=setTimeout(()=>$('note').textContent='',6500)}
+// Reveal short lines. Audio cues follow the energy of the decoded voice.
+let fullCaption='',captionRun=0,liveText='',liveCount=0,liveTimer=0,liveDone=false
+function ccState(){
+ $('subtitle').hidden=!captions
+ $('cc').classList.toggle('on',captions)
+ $('cc').setAttribute('aria-pressed',String(captions))
+}
+function resetCaption(){
+ clearTimeout(liveTimer);liveTimer=0;liveText='';liveCount=0;liveDone=false
+ return ++captionRun
+}
+function caption(text){resetCaption();fullCaption=text;$('subtitle').textContent=text;ccState()}
+function words(text){return text.trim().split(/\s+/).filter(Boolean).flatMap(w=>w.match(/.{1,40}/gu)||[])}
+function showLine(list,n){
+ let line=''
+ for(let i=n-1;i>=0;i--){
+  if(line&&line.length+list[i].length>56)break
+  line=list[i]+(line?' '+line:'')
+
+ }
+ $('subtitle').textContent=line
+ $('subtitle').title='Read full reply in History'
+ ccState()
+}
+function pace(word){
+ return (105+Math.min(11,word.length)*17+(/[.!?]$/.test(word)?200:/[,;:]$/.test(word)?92:0))*100/+$('speed').value
+}
+function fillLive(text,done=false){
+ liveText=text;liveDone=done
+ if(done)fullCaption=text
+ if(liveTimer)return
+ const token=captionRun
+ function step(){
+  liveTimer=0
+  if(token!==captionRun)return
+  const list=words(liveText)
+  const ready=list.length-(!liveDone&&!/\s$/.test(liveText)?1:0)
+  if(liveCount>=ready)return
+  showLine(list,++liveCount)
+  liveTimer=setTimeout(step,pace(list[liveCount-1]))
+ }
+ step()
+}
+let partial=''
+bridge.delta?.(chunk=>{
+ if(!busy||typeof chunk!=='string')return
+ partial+=chunk;fillLive(partial)
+})
+function spokenCaption(text,buffer,source){
+ const token=resetCaption()
+ fullCaption=text
+ const list=words(text.slice(0,600))
+ if(!list.length)return
+ const voice=buffer.getChannelData(0),hop=Math.max(1,Math.floor(buffer.sampleRate*.02))
+ const intensity=[],cumulative=[]
+ for(let i=0;i<voice.length;i+=hop){
+  let s=0
+  for(let j=i;j<Math.min(voice.length,i+hop);j++)s+=voice[j]*voice[j]
+  intensity.push(Math.sqrt(s/hop))
+ }
+ const sorted=[...intensity].sort((a,b)=>a-b),norm=sorted[Math.floor(sorted.length*.8)]||.01
+ let total=0,time=0
+ for(const x of intensity){total+=.045+Math.min(1,Math.sqrt(x/norm));cumulative.push(total)}
+ const weights=list.map(w=>1+Math.min(w.length,12)*.29+(/[.!?,]$/.test(w)?.65:0)),sum=weights.reduce((a,b)=>a+b,0)
+ let cursor=0
+ const cues=weights.map(w=>{
+  while(cursor<cumulative.length-1&&cumulative[cursor]<time*total/sum)cursor++
+  time+=w
+  return cursor*hop/buffer.sampleRate
+ })
+ let index=0
+ const start=ctx.currentTime+.035
+ function advance(){
+  if(token!==captionRun)return
+  const before=index
+  while(index<cues.length&&cues[index]<=ctx.currentTime-start+.05)index++
+  if(index!==before)showLine(list,index)
+  if(index<list.length)liveTimer=setTimeout(advance,22)
+  else liveTimer=0
+ }
+ source.addEventListener('ended',()=>{
+  if(token!==captionRun)return
+  clearTimeout(liveTimer);liveTimer=0
+  showLine(list,list.length)
+  if(text.length>600)fillLive(text.slice(600),true)
+ })
+ advance()
+}
+function tab(id='home'){
+ if(id!=='home'&&(calling||listening))endCall()
+ if(opened==='sound')sound.cancel();if(id==='sound')sound.refresh();opened=id==='home'?'':id
+ $('stage').inert=!!opened;$('rail').classList.remove('wide');$('quick').hidden=true
+ $('panel').hidden=$('backdrop').hidden=!opened
+ for(let el of document.querySelectorAll('section'))el.hidden=el.id!==opened
+ for(let b of document.querySelectorAll('nav [data-open],#home'))b.classList.toggle('selected',opened?b.dataset.open===opened:b.id==='home')
+ if(opened==='chat'||opened==='peers'){const l=$(opened==='chat'?'history':'inbox');l.scrollTop=l.scrollHeight}
+ if(!opened&&!listening&&!document.body.classList.contains('focus'))$('prompt').focus({preventScroll:true});else if(opened)$('close').focus({preventScroll:true})
+ note('')
+}
+function connected(good=false){
+ $('linkText').textContent=good?'Connected':config?.model&&config?.url?'AI configured':'Set up AI'
+ $('connection').classList.toggle('good',good)
+}
+function resizeInput(){
+ const p=$('prompt');p.style.height='auto';p.style.height=Math.min(100,p.scrollHeight)+'px'
+ $('compose').classList.toggle('filled',!!p.value.trim())
+}
+function cameraView(n){
+ if(canvas.hidden){tab('avatar');return}
+ frameNo=n;window.reframe?.(n);tab()
+}
+for(let b of document.querySelectorAll('[data-open]'))b.onclick=()=>tab(opened===b.dataset.open?'home':b.dataset.open)
+for(let b of document.querySelectorAll('[data-frame]'))b.onclick=()=>cameraView(+b.dataset.frame)
+$('menu').onclick=()=>{if(opened)tab();$('rail').classList.toggle('wide')}
+$('home').onclick=$('close').onclick=$('backdrop').onclick=()=>tab()
+$('last').onclick=$('subtitle').onclick=()=>tab('chat')
+$('plus').onclick=()=>{$('quick').hidden=!$('quick').hidden}
+$('camera').onclick=()=>cameraView((frameNo+1)%3)
+$('reset').onclick=()=>cameraView(0)
+$('prompt').oninput=resizeInput
+$('cc').onclick=()=>{captions=!captions;localStorage.setItem('yumi.captions',captions?'on':'off');ccState()}
+$('focus').onclick=()=>{if(calling||listening)endCall();tab();document.body.classList.toggle('focus');$('focus').focus()}
+$('inputName').onclick=()=>tab('sound')
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#quick,#plus'))$('quick').hidden=true;if(!e.target.closest('nav'))$('rail').classList.remove('wide')})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(listening||calling)endCall();else {tab();document.body.classList.remove('focus')}}})
+for(let name of ['Wave','Nod','Shake head','Think','Listen','Explain','Cheer','Wink']){
+ const value=name.toLowerCase().split(' ')[0],btn=document.createElement('button')
+ $('gesture').add(new Option(name,value));btn.textContent=name;btn.onclick=()=>{tab();yumiMotion.play(value)}
+ $('gestures').append(btn)
+}
+function mood(text){$('mood').textContent=text||'Here with you'}
+function talking(on){
+ $('stopwrap').hidden=!on;document.body.classList.toggle('speaking',on)
+ mood(on?'Speaking':null)
+}
+function silence(){if(document.body.classList.contains('speaking'))resetCaption();requestId++;player?.stop();talking(false)}
+$('stop').onclick=()=>{if(calling)endCall();else silence()}
+function endCall(){
+ session++;$('mic').title='Dictate a message';sound.cancel();calling=false;listening=false;run('cancelListen').catch(()=>{})
+ $('call').textContent='Start call';$('call').classList.remove('on');$('mic').classList.remove('recording')
+ $('callhint').textContent='Hands-free voice call';$('mic').disabled=false
+ silence()
+}
+async function listen(loop=false){
+ if(listening||busy)return
+ const token=++session;listening=true;$('mic').title='Click to finish · Esc to cancel'
+ $('mic').classList.add('recording');$('callhint').textContent='Listening · Esc to stop';mood('Listening');yumiMotion.play('listen')
+ try{
+  const pcm=await sound.capture(()=>{$('callhint').textContent='Hearing audio… pause to finish';mood('Listening')})
+  if(token!==session)return
+  if(pcm){$('callhint').textContent='Transcribing…';mood('Transcribing')}
+  const result=pcm?await run('listen',pcm):''
+  if(token!==session||document.hidden&&!window.motionCheck)return
+  if(!result){endCall();note(sound.unclear);return}
+  if(loop&&$('prompt').value.trim()){endCall();return note('Call ended. Your draft is still here.')}
+  if(loop){listening=false;$('prompt').value=result;resizeInput();$('ask').click()}
+  else {$('prompt').value=[$('prompt').value,result].filter(Boolean).join(' ');resizeInput();$('prompt').focus()}
+ }catch(e){if(token===session){endCall();note(e.message.split('Error: ').pop())}}
+ finally{if(token===session){listening=false;$('mic').title='Dictate a message';$('mic').classList.remove('recording');$('callhint').textContent=calling?'Call in progress':'Hands-free voice call';if(!busy)mood()}}
+}
+$('mic').onclick=()=>{if(listening)return sound.finish();if(busy)return;silence();listen()}
+$('call').onclick=()=>{
+ if(calling||listening)return endCall()
+ if(busy||$('prompt').value.trim())return note('Finish your message before starting a call.')
+ if(!config?.url||!config.model){tab('settings');return note('Set up your AI connection first.')}
+ if(!config.hasFish&&!(config.tts==='local'&&config.reference)){tab('settings');return note('Set up a voice provider for calls.')}
+ if(!confirm('Start a hands-free call? Whisper transcribes your selected microphone locally in English. Each recognized phrase is sent to your configured chat provider. Replies use your saved voice provider. Press Esc to end.'))return
+ silence();calling=true;$('call').textContent='End call';$('call').classList.add('on');$('mic').disabled=true;listen(true)
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&(calling||listening))endCall()})
+async function speak(text,preview=false,subtitle=false){
+ const id=++requestId;window.yumiMotion.react(text)
+ if(!config.auto&&!preview&&!calling){
+  if(subtitle)fillLive(text,true)
+  return
+ }
+ if(subtitle&&!partial)caption('…')
+ try{
+  const bus=await sound.route()
+  if(id!==requestId)return
+  const buffer=await ctx.decodeAudioData(await run('speak',text.slice(0,600)))
+  if(id!==requestId)return
+  player?.stop();player=ctx.createBufferSource();player.buffer=buffer
+  player.connect(bus)
+  window.yumiMotion.startAudio(buffer,player,ctx);talking(true)
+  if(subtitle)spokenCaption(text,buffer,player)
+  player.addEventListener('ended',()=>{if(id===requestId){talking(false);if(calling)setTimeout(()=>{if(calling&&id===requestId&&!busy)listen(true)},400)}})
+  if(preview)note('Voice preview playing.')
+ }catch(e){if(id===requestId){
+  if(calling)endCall()
+  if(subtitle){resetCaption();fillLive(text,true)}
+  note('Voice unavailable. '+e.message.split('Error: ').pop())
+ }}
+}
+click('testVoice',async()=>{note('Testing saved voice settings...');await speak('Hi, I am Yumi.',true)})
+click('ask',async()=>{
+ const a=$('prompt').value.trim();if(!a||busy)return
+ if(document.body.classList.contains('focus'))return
+ if(calling&&listening)return note('End the call before typing a new message.')
+ if(!config?.url||!config.model){tab('settings');return note('Enter your endpoint and model, then save.')}
+ if(listening&&!calling)endCall()
+ silence();busy=true;mood('Thinking…');window.yumiMotion.think(true)
+ $('clear').disabled=true;$('prompt').value='';resizeInput();bubble('history',a,true);$('lastline').textContent=a;caption('…');note('')
+ try{
+ partial='';config.history=await run('chat',{text:a,stream:!config.auto&&!calling});historyView();connected(true);const reply=config.history.at(-1).content
+ mood();speak(reply,false,true)
+ }catch(e){if(calling)endCall();connected();mood();caption('');historyView();if(!$('prompt').value)$('prompt').value=a;resizeInput();throw e}
+ finally{busy=false;window.yumiMotion.think(false);$('clear').disabled=false}
+})
+
+function click(id,fn){$(id).onclick=async()=>{try{$(id).disabled=true;await fn()}catch(e){note(e.message.split('Error: ').pop())}finally{$(id).disabled=false}}}
+function bubble(id,text,mine=false){
+ const el=document.createElement('div');el.className='bubble'+(mine?' mine':'');el.textContent=text;$(id).append(el);$(id).scrollTop=$(id).scrollHeight
+}
+function historyView(){
+ $('history').replaceChildren()
+ if(!config.history.length){bubble('history','Hey '+(config.name||'there')+'! I’m Yumi. ✦\nWhat are we playing tonight?')
+ if(!config.model){let btn=document.createElement('button');btn.textContent='Connect your AI →';btn.onclick=()=>tab('settings');$('history').append(btn)}}
+ for(let m of config.history)bubble('history',m.content,m.role==='user')
+}
+function inbox(){
+ $('inbox').replaceChildren()
+ if(!$('target').value)bubble('inbox','Add your friends’ ZeroTier addresses in Settings. Each friend needs to add your address too.')
+ else {let list=events.filter(e=>e.ip===$('target').value);if(!list.length)bubble('inbox','Send a message straight to your friend’s PC. Messages stay here until you close Yumi.');list.forEach(e=>bubble('inbox',e.text,e.mine))}
+}
+$('target').onchange=inbox
+function render(s){
+ config=s;connected();$('welcome').hidden=!!s.name
+ for(let k of ['name','model','url','voice','reference','transcript','tts'])$(k).value=s[k]||(k==='tts'?'fish':'')
+ $('auto').checked=!!s.auto
+ for(let k of ['key','fish']){$(k).value='';$(k).placeholder=(k==='key'?s.hasKey:s.hasFish)?'Saved ••••••':'Optional';$(k+'Clear').checked=false}
+ $('ip').replaceChildren(new Option('Off',''),...s.ips.map(x=>new Option(x,x)));$('ip').value=s.ip||''
+ $('status').textContent=s.status+ (s.ip?'  ·  '+s.ip:'')
+ $('target').replaceChildren()
+ s.peers.forEach((p,i)=>{$('n'+i).value=p.name||'';$('p'+i).value=p.ip||'';if(p.ip)$('target').add(new Option(p.name,p.ip))})
+ inbox();historyView()
+}
+click('save',async()=>{
+ let a={auto:$('auto').checked,keyClear:$('keyClear').checked,fishClear:$('fishClear').checked,peers:[0,1].map(i=>({ip:$('p'+i).value.trim(),name:$('n'+i).value.trim()}))}
+ for(let k of ['name','model','url','voice','reference','transcript','tts','key','fish','ip'])a[k]=$(k).value.trim()
+ if(!a.name)return note('Enter your name.')
+ const first=!config.name;render(await run('settings',a));if(first){caption('Hey '+a.name+'!');tab()}note('Saved on this PC. '+config.status)
+})
+click('clear',async()=>{if(confirm('Delete this PC’s chat history?')){config.history=await run('clear');historyView();caption('');$('lastline').textContent=''}})
+click('send',async()=>{
+ let ip=$('target').value,message=$('msg').value.trim(),i=config.peers.findIndex(p=>p.ip===ip)
+ if(!ip||!message)return note('Select a peer and enter a message.')
+ note('Delivering…')
+ try{await run('send',{i,message})}catch(e){return note('Delivery unconfirmed. Check peer address, app and firewall.')}
+ events.push({ip,text:message,mine:true});$('msg').value='';inbox();note('Delivered to '+config.peers[i].name)
+})
+bridge.receive(({i,name,message,ip})=>{
+ if(!config?.peers.some(p=>p.ip===ip))return;events.push({ip,text:message});document.body.classList.remove('focus');tab('peers');$('target').value=ip;inbox();note('From '+name);speak(name+' says, '+message)
+})
+for(let [f,b] of [['prompt','ask'],['msg','send']])$(f).onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$(b).click()}}
+click('pin',async()=>{const on=await run('pin');$('pin').classList.toggle('on',on);note(on?'Window pinned':'Window unpinned')})
+async function avatar(show){
+ $('avatar-credit').textContent='';dispose?.();dispose=null;$('gesture').hidden=true;$('animations').hidden=true;$('cameraTools').hidden=true;$('modelHint').hidden=false;canvas.hidden=true;$('art').hidden=false;$('portrait').hidden=!show;$('mode').textContent='CHARACTER ART'
+ if(show){note('Loading avatar…');dispose=await window.attach(canvas,await run('avatar'));$('gesture').hidden=false;$('animations').hidden=false;$('cameraTools').hidden=false;$('modelHint').hidden=true;frameNo=0;canvas.hidden=false;$('art').hidden=true;$('mode').textContent='3D  /  DRAG TO ORBIT';note('')}
+}
+for(let k of ['amount','motion','face']){
+ const input=$(k)
+ input.value=yumiMotion.get(k)
+ const update=()=>{$(k+'Value').textContent=Math.round(+input.value*100)+'%'}
+ update();input.oninput=()=>{yumiMotion.set(k,input.value);update()}
+}
+$('gesture').onchange=()=>{yumiMotion.play($('gesture').value);$('gesture').selectedIndex=0}
+click('pick',async()=>avatar(await run('pick')))
+click('portrait',async()=>{await run('portrait');await avatar(false)})
+for(const name of ['Smile','Laugh','Curious','Surprise','Concern','Tease','Annoyed']){
+  const b=document.createElement('button');b.textContent=name;b.onclick=()=>{tab();yumiMotion.emote(name)}
+  $('expressions').append(b)
+ }
+tab('home')
+const ready=run('state').then(s=>{render(s);caption(s.name?'Hey '+s.name+'!':'Hey, I’m Yumi!');$('lastline').textContent='Your conversation';if(!s.name){tab('settings');$('name').focus()}return avatar(s.avatar).catch(()=>note('Could not load model. Choose another VRM.'))})
+window.check=async()=>{
+ await ready;let img=new Image();img.src='yumi.webp';await img.decode()
+ let sizes={};for(let id of ['settings','peers','chat']){tab(id);sizes[id]=$(id).clientWidth}
+ return {portrait:!$('art').hidden,clean:!config.hasKey&&!config.hasFish&&!config.ip&&!config.name&&!config.history.length&&!config.peers.some(p=>p.ip||p.name),credit:document.getElementById("avatar-credit").textContent,mode:document.getElementById("mode").textContent,sizes,image:img.width,viewer:typeof window.attach,zeroTier:config.ips.length,chat:$('history').innerText.slice(0,50)}
+}
