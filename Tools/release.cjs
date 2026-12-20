@@ -1,7 +1,7 @@
 const fs=require('fs'),path=require('path'),{build,Platform,Arch}=require('electron-builder')
 const {Resvg}=require('@resvg/resvg-js')
 const src=path.resolve(__dirname,'../Source'),out=path.resolve(__dirname,'../Build'),stage=path.join(out,'package'),assets=path.join(out,'assets')
-const files=['desktop.cjs','browser.cjs','window.cjs','assistant.cjs','network.cjs','friend-intent.js','index.html','index.js','preload.js','ui.js','studio.css','viewer.js','sound-panel.js','yumi-input.js','local-speech.cjs','yumi.webp']
+const files=['actions.cjs','desktop.cjs','browser.cjs','window.cjs','assistant.cjs','network.cjs','friend-intent.js','index.html','index.js','preload.js','ui.js','studio.css','viewer.js','sound-panel.js','yumi-input.js','local-speech.cjs','yumi.webp']
 const pkg=JSON.parse(fs.readFileSync(path.join(src,'package.json')))
 const ico=path.join(__dirname,'Yumi.ico')
 const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">

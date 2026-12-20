@@ -33,6 +33,20 @@ Try "In Music, open settings" or "Open Music and find subtitles". A combined req
 
 Supported accessibility controls allow navigation, search, tabs, media and selected toggles. The agent checks the window after each action and stops after eight steps, on uncertainty or when manual input is needed. Stop with Esc, Ctrl + Shift + F12 or the tray. Stopping cannot undo completed actions or recall data already sent.
 
+## Drafts, tabs and memory
+
+Use the main conversation in either mode. Start call submits spoken requests. Try these in order.
+
+- “Open Notepad and type Hello Alex.” Then “Add a line Thanks for the invitation.” Then “Make it friendlier.”
+- “Open example.org and example.com” or “Search the web for acoustic guitar lessons.”
+- “Remember my channel is https://example.org/channel” then “Pull up my channel.”
+- “Remember my streaming setup is Studio and Game” then “Start my streaming setup.” Use exact saved names or enable Start menu lookup. Groups open up to five destinations.
+- “Remind me to finish editing” then “What do I need to do today?” This is a persistent checklist without timed alerts. Say “Mark done finish editing” to remove it.
+
+Yumi edits only her current Notepad tab. Keep it visible. She checks the existing text before each edit, stops if it changes and leaves saving to you. New drafts start in an empty file under the app's private drafts folder. A restart or clearing history detaches the draft. Literal edits work locally. Creative drafting and conversational rewrites use the chat model and can send the current Yumi draft to it. Screenshots are unnecessary for these tools.
+
+Memories persist locally across restarts separately from chat. Say “Show memories” or “Forget” followed by the item or group name. Enable **Use my saved memories in chat** for personalization. The chat provider then receives remembered facts, task text and names. Keep sensitive data out of memories. HTTPS aliases resolve locally. Browser destinations open through your default browser. A search sends the query to Google. More complex combinations depend on your model's tool support.
+
 ## Assistant tools and personality
 
 Change the system prompt under Settings > Personality & system prompt. Save to apply it to future chat requests. The prompt goes to the configured model. Keep secrets out of it.

@@ -48,5 +48,7 @@
 !/Tools/compile.cjs
 
 !/Source/desktop.cjs
+!/Source/actions.cjs
+!/Source/actions.test.cjs
 !/Source/browser.cjs
 !/Source/desktop.test.cjs

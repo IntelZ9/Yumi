@@ -21,7 +21,7 @@ class WindowTools {
  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Rect r);
  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
  struct Rect {public int l,t,r,b;}
- class Request {public string id{get;set;} public int exclude{get;set;} public string action{get;set;} public string key{get;set;} public string text{get;set;} public bool image{get;set;}}
+ class Request {public bool slow{get;set;} public string before{get;set;} public string id{get;set;} public int exclude{get;set;} public string action{get;set;} public string key{get;set;} public string text{get;set;} public bool image{get;set;}}
  static JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=8000000};
  static void Write(object obj){Console.Write(json.Serialize(obj));}
  static string Clean(string s){return (s??"").Trim().Substring(0,Math.Min(120,(s??"").Trim().Length));}
@@ -46,6 +46,49 @@ class WindowTools {
    using(var ms=new MemoryStream()){bmp.Save(ms,ImageFormat.Jpeg);return Convert.ToBase64String(ms.ToArray());}
   }
  }
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW")] static extern IntPtr ReadText(IntPtr h,int message,IntPtr length,StringBuilder data);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW")] static extern IntPtr Insert(IntPtr h,int message,IntPtr undo,string data);
+ [DllImport("user32.dll",EntryPoint="SendMessageW")] static extern IntPtr SelectRange(IntPtr h,int message,IntPtr start,IntPtr end);
+ static string Normalize(string s){return s.Replace("\r\n","\n").Replace('\r','\n');}
+ static void Draft(Request q,IntPtr handle,AutomationElement root){
+  int pid;GetWindowThreadProcessId(handle,out pid);
+  using(var p=Process.GetProcessById(pid))if(!p.ProcessName.Equals("notepad",StringComparison.OrdinalIgnoreCase))throw new Exception();
+  if(!System.Text.RegularExpressions.Regex.IsMatch(q.key,@"^Yumi-[a-f0-9]{12}$")||q.text.Length>6000||q.before.Length>6000)throw new Exception();
+  var editors=root.FindAll(TreeScope.Descendants,new OrCondition(new PropertyCondition(AutomationElement.ClassNameProperty,"RichEditD2DPT"),new PropertyCondition(AutomationElement.ClassNameProperty,"Edit")));
+  IntPtr editor=IntPtr.Zero;bool rich=false;
+  foreach(AutomationElement el in editors){
+   var c=el.Current;
+   if(c.IsOffscreen||c.IsPassword||!c.IsEnabled||c.NativeWindowHandle==0)continue;
+   if(editor!=IntPtr.Zero||c.ProcessId!=pid)throw new Exception();
+   editor=new IntPtr(c.NativeWindowHandle);rich=c.ClassName!="Edit";
+  }
+  if(editor==IntPtr.Zero)throw new Exception();
+  string before=q.before,after=q.text;
+  int i=0;
+  while(i<before.Length&&i<after.Length&&before[i]==after[i])i++;
+  if(i>0&&char.IsHighSurrogate(before[i-1]))i--;
+  int tail=0;
+  while(tail<Math.Min(before.Length,after.Length)-i&&before[before.Length-tail-1]==after[after.Length-tail-1])tail++;
+  if(tail>0&&char.IsLowSurrogate(after[after.Length-tail]))tail--;
+  for(;;){
+   string title;
+   if(Identity(handle,q.exclude,out title)!=q.id||!title.Contains(q.key)||!IsWindowVisible(editor))throw new Exception();
+   var buf=new StringBuilder(16000);
+   ReadText(editor,13,new IntPtr(buf.Capacity),buf);
+   if(Normalize(buf.ToString())!=before){Write(new {error="The draft changed. I stopped to keep your edits."});return;}
+   if(before==after){Write(new {ok=true});return;}
+   int end=Math.Min(after.Length-tail,i+Math.Max(5,after.Length/70));
+   if(end>i&&char.IsHighSurrogate(after[end-1]))end++;
+   string nl=rich?"\r":"\r\n";
+   int startIndex=before.Substring(0,i).Replace("\n",nl).Length;
+   int endIndex=before.Substring(0,before.Length-tail).Replace("\n",nl).Length;
+   SelectRange(editor,0xB1,new IntPtr(startIndex),new IntPtr(endIndex));
+   Insert(editor,0xC2,new IntPtr(1),after.Substring(i,end-i).Replace("\n",nl));
+   before=after.Substring(0,end)+after.Substring(after.Length-tail);
+   i=end;
+   System.Threading.Thread.Sleep(q.slow?75:35);
+  }
+ }
  static void Main(){
   Console.InputEncoding=new UTF8Encoding(false);Console.OutputEncoding=new UTF8Encoding(false);
   try{SetProcessDPIAware();Run(json.Deserialize<Request>(Console.ReadLine()));}
@@ -66,6 +109,7 @@ class WindowTools {
   if(q.action=="list"){Write(list);return;}
   if(handle==IntPtr.Zero)throw new Exception();
   var root=AutomationElement.FromHandle(handle);
+  if(q.action=="draft"){Draft(q,handle,root);return;}
   var nodes=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.IsOffscreenProperty,false));
   var controls=new List<object>();var texts=new List<string>();
   bool sensitive=false;

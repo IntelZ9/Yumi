@@ -375,6 +375,7 @@ function agentSettings(s){
  $('systemPrompt').value=s.systemPrompt||s.defaultPrompt||'';$('systemPrompt').oninput()
  $('agentMode').value=s.agentMode||'auto'
  $('allowApps').checked=!!s.allowApps
+ $('shareMemory').checked=!!s.shareMemory
  $('shareRoster').checked=!!s.shareRoster
  $('presence').checked=s.presence!==false
  $('shortcuts').replaceChildren();(s.shortcuts||[]).forEach(addShortcut)
@@ -448,7 +449,7 @@ function render(s){
 
 }
 click('save',async()=>{
- let a={control:$('control').checked,images:$('images').checked,visionUrl:$('visionUrl').value.trim(),visionModel:$('visionModel').value.trim(),visionSecret:$('visionSecret').value.trim(),forgetVision:$('forgetVision').checked,allowApps:$('allowApps').checked,systemPrompt:$('systemPrompt').value.trim(),agentMode:$('agentMode').value,shortcuts:readShortcuts(),shareRoster:$('shareRoster').checked,presence:$('presence').checked,auto:$('auto').checked,readMail:$('readMail').checked,keyClear:$('keyClear').checked,fishClear:$('fishClear').checked,peers:readFriends()}
+ let a={shareMemory:$('shareMemory').checked,control:$('control').checked,images:$('images').checked,visionUrl:$('visionUrl').value.trim(),visionModel:$('visionModel').value.trim(),visionSecret:$('visionSecret').value.trim(),forgetVision:$('forgetVision').checked,allowApps:$('allowApps').checked,systemPrompt:$('systemPrompt').value.trim(),agentMode:$('agentMode').value,shortcuts:readShortcuts(),shareRoster:$('shareRoster').checked,presence:$('presence').checked,auto:$('auto').checked,readMail:$('readMail').checked,keyClear:$('keyClear').checked,fishClear:$('fishClear').checked,peers:readFriends()}
  for(let k of ['name','model','url','voice','reference','transcript','tts','key','fish','ip'])a[k]=$(k).value.trim()
  if(!a.name)return note('Enter your name.')
  const first=!config.name;render(await run('settings',a));if(first){caption('Hey '+a.name+'!');tab()}note('Saved on this PC. '+config.status)
