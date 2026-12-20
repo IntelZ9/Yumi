@@ -32,3 +32,7 @@ node Tools/verify.cjs
 ```
 
 Run `npm start --prefix Source` for development. The build downloads pinned speech assets, verifies their hashes and packages the viewer, updater and voice runtime. Build outputs live in Build/dist. Keep personal profiles, VRMs, recordings and keys outside Git.
+
+## Publishing
+
+Push to main to publish an update. The Windows release workflow takes the major and minor numbers from Source/package.json and uses its run number as the patch. It tests and builds that commit, checks the packaged application and installer digest, uploads all assets to a draft, then publishes it. A failed build leaves the last successful release available. Use Run workflow on main for a new build. Avoid reusing a published tag.
