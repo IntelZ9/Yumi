@@ -42,3 +42,11 @@
 
 !/Source/assistant.cjs
 !/Source/assistant.test.cjs
+
+!/Source/window.cjs
+!/Tools/WindowTools.cs
+!/Tools/compile.cjs
+
+!/Source/desktop.cjs
+!/Source/browser.cjs
+!/Source/desktop.test.cjs

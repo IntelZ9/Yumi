@@ -162,3 +162,56 @@ section small{display:block;margin:9px 0}
 #friendList .initial{position:relative}
 .reachable .initial:after,.uncertain .initial:after{position:absolute;content:'';bottom:-1px;right:-1px;border-radius:50%;width:9px;height:9px;background:#87e8b6;border:2px solid #272530}
 .uncertain .initial:after{background:#aaa3b6}
+
+#miniTools,#miniSummon{display:none}
+#smallMode,#desktopTasks{pointer-events:auto;font-weight:600;background:#262333d9;border:1px solid #ffffff24;border-radius:20px;padding:8px 13px;color:#dfcbff}
+#desktopTasks{color:#f3eefc}
+#smallMode:hover,#desktopTasks:hover{background:#433959}
+body.mini,html:has(body.mini){background:transparent!important;--rail:0px;--top:8px;--edge:9px}
+.mini main{inset:0;background:transparent}
+.mini main:after,.mini #rail,.mini #intro,.mini header,.mini #panel,.mini #backdrop,.mini #keys,.mini #quick,.mini #camera,.mini #plus,.mini #last,.mini #inputName,.mini #callhint{display:none!important}
+.mini #stage{opacity:1}
+.mini canvas{height:94%;top:5%;filter:drop-shadow(0 6px 6px #21163844)}
+.mini #art{width:93%;height:92%;top:6%;border-radius:50%;background-size:275% auto;mask-image:radial-gradient(ellipse 52% 56% at 50% 40%,black 58%,transparent 99%)}
+.mini #miniTools{display:flex;align-items:center;justify-content:center;position:absolute;top:3px;left:50%;transform:translateX(-50%);z-index:11;gap:2px;border-radius:22px;border:1px solid #dfcdff44;padding:3px;background:#1a1524f0;color:#eadfff;opacity:0;transition:opacity .2s}
+.mini:hover #miniTools,.mini #miniTools:focus-within{opacity:1}
+#miniTools button{height:28px;min-width:28px;font-size:15px;border-radius:17px}
+#miniTools #miniTalk{font-size:12px;padding:0 6px}
+#miniTools button:hover{background:#c9afff28}
+#miniTools #grip{cursor:grab}
+.mini #miniSummon{display:flex;position:fixed;bottom:7px;left:50%;transform:translateX(-50%);border-radius:24px;padding:6px 13px;background:#211a30df;border:1px solid #e6d7ff44;box-shadow:0 5px 12px #10071933;font-size:12px;letter-spacing:.03em}
+#miniSummon b{color:#ddaaff}
+.mini #dock{bottom:42px;width:calc(100% - 14px);max-width:340px;opacity:1!important;pointer-events:none}
+.mini #dock>*{pointer-events:auto}
+.mini #subtitle{font-size:14px;letter-spacing:0;font-weight:500;line-height:1.4;margin:0 0 6px;max-width:100%;width:fit-content;background:#211b30f0;border:1px solid #d5c2ff42;border-radius:16px 16px 16px 4px;box-shadow:0 3px 14px #110c2433;padding:9px 13px;min-height:0;-webkit-line-clamp:4;transition:opacity .25s}
+.mini #subtitle:empty,.mini:not(.talkBar):not(.speaking):not(.fresh) #subtitle,.mini:not(.talkBar) #compose,.mini:not(.talkBar) #voicebar{display:none}
+.mini #voicebar{display:flex;justify-content:flex-end;margin-bottom:4px;min-height:0}
+.mini #call{font-size:11px;padding:4px 9px;background:#2c243bec}
+.mini #compose{padding:5px 7px;border-radius:18px;background:#211d2df5;gap:2px}
+.mini #prompt{width:0;font-size:13px;line-height:18px;max-height:52px;padding:4px}
+.mini #compose button{width:28px;height:28px;padding:3px}
+.mini #preview{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px}
+.mini #preview>div{grid-column:span 2}
+.mini #previewBody{font-size:12px;max-height:49px}
+.mini #preview button{padding:5px 8px}
+.mini #mailOverlay{top:45px;right:6px;width:calc(100% - 12px)}
+.mini #mailOverlay article:not(:last-child){display:none}
+.mini #note:not(:empty){top:44px;right:5px;max-width:95%;padding:8px 12px}
+.mini.pass #miniTools,.mini.pass #miniSummon,.mini.pass #dock,.mini.pass #mailOverlay{display:none}
+.mini.pass #stage{opacity:.68}
+
+#miniTools #wake{font-size:11px;padding:0 4px}#miniTools .armed,.mini:has(.armed) #miniSummon{color:#ffbacc;border-color:#ffc1d1}.mini:has(.armed) #miniTools{opacity:1}
+
+#taskGoal{display:block;width:100%;margin-top:5px;border:1px solid #49425a;max-height:140px;background:#282432;resize:vertical;border-radius:12px;padding:10px 12px;color:#faf8ff}
+#taskGoal:focus{border-color:var(--lav)}
+.taskRow{display:flex;align-items:center;justify-content:space-between;margin:18px 0 7px}
+#tasks .row label:first-child{flex:2}
+#taskLog article{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;border-left:2px solid #8a7da4;padding:8px 11px;margin:6px 0;background:#25212e;border-radius:0 10px 10px 0}
+#taskLog .approval{border-color:#e4c28a;background:#342d31}
+#agentInfo{overflow-wrap:anywhere}
+#stopTask{color:#ffb7cd}
+body.taskActive #desktopTasks,body.taskActive #miniSummon{border-color:#f6cb90;color:#f6cb90}
+body.taskActive #miniSummon:before{content:'Task • '}
+@media(max-width:1050px){header{gap:13px}header .slash,header .slash+span{display:none}}
+
+#haltNow{pointer-events:auto;background:#502637;border:1px solid #feaec7;border-radius:20px;padding:7px 10px;color:#ffe9f0;font-weight:600}.taskActive header .slash,.taskActive header .slash+span{display:none}

@@ -4,11 +4,11 @@
   "description": "Yumi desktop companion",
   "main": "index.js",
   "scripts": {
-    "test": "node test.cjs && node updates.test.cjs && node friends.test.cjs && node assistant.test.cjs",
+    "test": "node test.cjs && node updates.test.cjs && node friends.test.cjs && node assistant.test.cjs && node desktop.test.cjs",
     "start": "electron .",
     "release": "node ../Tools/release.cjs",
     "viewer": "esbuild viewer.mjs --bundle --platform=browser --outfile=viewer.js",
-    "prestart": "npm run viewer",
+    "prestart": "node ../Tools/compile.cjs && npm run viewer",
     "prerelease": "npm run viewer"
   },
   "keywords": [],

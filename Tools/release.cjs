@@ -1,7 +1,7 @@
 const fs=require('fs'),path=require('path'),{build,Platform,Arch}=require('electron-builder')
 const {Resvg}=require('@resvg/resvg-js')
 const src=path.resolve(__dirname,'../Source'),out=path.resolve(__dirname,'../Build'),stage=path.join(out,'package'),assets=path.join(out,'assets')
-const files=['assistant.cjs','network.cjs','friend-intent.js','index.html','index.js','preload.js','ui.js','studio.css','viewer.js','sound-panel.js','yumi-input.js','local-speech.cjs','yumi.webp']
+const files=['desktop.cjs','browser.cjs','window.cjs','assistant.cjs','network.cjs','friend-intent.js','index.html','index.js','preload.js','ui.js','studio.css','viewer.js','sound-panel.js','yumi-input.js','local-speech.cjs','yumi.webp']
 const pkg=JSON.parse(fs.readFileSync(path.join(src,'package.json')))
 const ico=path.join(__dirname,'Yumi.ico')
 const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
@@ -14,6 +14,7 @@ async function release(){
  const icons=[256,128,64,48,32,24,16].map(width=>new Resvg(svg,{fitTo:{mode:'width',value:width}}).render().asPng())
  fs.writeFileSync(ico,await convert(icons))
  for(const p of [stage,assets]){fs.rmSync(p,{recursive:true,force:true});fs.mkdirSync(p,{recursive:true})}
+ require('./compile.cjs')(assets)
  for(const n of files)fs.copyFileSync(path.join(src,n),path.join(stage,n))
  const app={name:'yumi',productName:'Yumi',description:pkg.description,author:'Yumi Project',version:process.env.YUMI_VERSION || pkg.version,main:'index.js',private:true}
  fs.writeFileSync(path.join(stage,'package.json'),JSON.stringify(app))

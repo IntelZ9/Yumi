@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,safeStorage,dialog,globalShortcut}=require('electron')
+const {app,ipcMain,safeStorage,dialog}=require('electron')
 const fs=require('fs'),path=require('path'),os=require('os'),http=require('http'),net=require('net')
 const {validateEndpoint,localPost,chatURL}=require('./network.cjs')
 const assistant=require('./assistant.cjs')
@@ -8,7 +8,7 @@ const workspace=app.isPackaged&&fs.existsSync(path.join(process.resourcesPath,'w
 const home=!app.isPackaged?root:workspace?path.resolve(process.resourcesPath,'../../Workspace/Source'):app.getPath('userData')
 const file=path.join(home,'private','state.json')
 const report=()=>path.join(app.isPackaged?app.getPath('userData'):root,'check.log')
-let win,server,online='',status='Offline',s={name:'',peers:[],history:[],auto:false}
+let windows,desktop,win,server,online='',status='Offline',s={name:'',peers:[],history:[],auto:false}
 function save(){
  fs.mkdirSync(path.dirname(file),{recursive:true})
  fs.writeFileSync(file+'.tmp',JSON.stringify(s,null,2))
@@ -16,7 +16,7 @@ function save(){
 }
 function addresses(){return Object.entries(os.networkInterfaces()).filter(([k])=>/zerotier/i.test(k)).flatMap(([,a])=>a.filter(i=>i.family==='IPv4').map(i=>i.address))}
 const defaultVRM=()=>path.join(home,fs.existsSync(path.join(home,'YumiCustom.vrm'))?'YumiCustom.vrm':'Yumi.vrm')
-function state(){let {key,fish,vrm,...rest}=s;return {...rest,defaultPrompt:assistant.DEFAULT_PROMPT,hasKey:!!key,hasFish:!!fish,avatar:vrm!==false&&!!(vrm||fs.existsSync(defaultVRM())),ips:addresses(),status}}
+function state(){let {key,fish,vrm,visionSecret,...rest}=s;return {...rest,hasVision:!!visionSecret,defaultPrompt:assistant.DEFAULT_PROMPT,hasKey:!!key,hasFish:!!fish,avatar:!test&&vrm!==false&&!!(vrm||fs.existsSync(defaultVRM())),ips:addresses(),status}}
 function secret(k){return s[k]?safeStorage.decryptString(Buffer.from(s[k],'base64')):''}
 const port=47831
 function listen(){
@@ -143,7 +143,7 @@ function context(text){
  const peers=peersNow(),interfaces=os.networkInterfaces()
  const mentioned=name=>[text,...s.history.filter(m=>m.role==='user'&&!m.local).slice(-4).map(m=>m.content)].some(t=>assistant.norm(t).includes(assistant.norm(name)))
  let menus
- const ctx={apps:s.allowApps?()=>menus??=startMenu():null,peers,local:online&&addresses().includes(online)?online:'',port,interfaces,shortcuts:s.shortcuts||[],share:!!s.shareRoster,mentioned}
+ const ctx={desktop:!!(s.visionModel&&s.visionUrl),apps:s.allowApps?()=>menus??=startMenu():null,peers,local:online&&addresses().includes(online)?online:'',port,interfaces,shortcuts:s.shortcuts||[],share:!!s.shareRoster,mentioned}
  ctx.status=plan=>assistant.perform(plan,ctx)
  return ctx
 }
@@ -206,7 +206,11 @@ async function action(op,a){
  }
  const systemPrompt=(a.systemPrompt||'').trim()
  if(systemPrompt.length>8000)throw Error('Keep your system prompt under 8,001 characters.')
- const next={...s,allowApps:!!a.allowApps,systemPrompt,shortcuts:shortcuts(a.shortcuts||[]),shareRoster:!!a.shareRoster,presence:a.presence!==false,agentMode:['off','text'].includes(a.agentMode)?a.agentMode:'auto'}
+ const next={...s,visionUrl:a.visionUrl||'',visionModel:a.visionModel||'',allowApps:!!a.allowApps,systemPrompt,shortcuts:shortcuts(a.shortcuts||[]),shareRoster:!!a.shareRoster,presence:a.presence!==false,agentMode:['off','text'].includes(a.agentMode)?a.agentMode:'auto'}
+ if(next.visionUrl)require('./desktop.cjs').provider(next.visionUrl)
+ if(a.visionSecret)next.visionSecret=safeStorage.encryptString(a.visionSecret).toString('base64')
+ else if(a.forgetVision||s.visionUrl!==next.visionUrl)delete next.visionSecret
+ desktop?.stop('Settings changed. Start a new task.')
  revision++;staged=null;lastFriend='';chosen.clear()
  for(let k of ['name','model','url','voice','ip','peers','auto','readMail','tts','reference','transcript'])next[k]=a[k]
  for(let k of ['key','fish'])if(a[k])next[k]=safeStorage.encryptString(a[k]).toString('base64');else if(a[k+'Clear']||k==='key'&&s.url!==a.url)delete next[k]
@@ -241,27 +245,37 @@ async function action(op,a){
  case 'avatar':return s.vrm===false?null:fs.readFileSync(s.vrm||defaultVRM())
  case 'portrait':s.vrm=false;save();return
  case 'send':return send(s.peers.findIndex(p=>p.ip===a.ip&&p.name===a.name),a.message)
- case 'hide':win.hide();return
+ case 'desktop':activeSession=true;return desktop.handle(a.op,a.data)
+ case 'windowMode':return windows.command(a)
+ case 'hide':windows.command('hide');return
  case 'pin':win.setAlwaysOnTop(!win.isAlwaysOnTop());return win.isAlwaysOnTop()
  }}
+if(test){process.on('unhandledRejection',e=>{console.error(e);app.exit(3)});process.on('uncaughtException',e=>{console.error(e);app.exit(4)})}
 if(!test&&!app.requestSingleInstanceLock())app.quit()
 else app.whenReady().then(async()=>{
  if(!test&&fs.existsSync(file))s=JSON.parse(fs.readFileSync(file,'utf8'))
  if(app.isPackaged)app.setAppUserModelId('com.yumi.companion')
  if(!test)await listen()
- win=new BrowserWindow({width:1130,height:756,minWidth:920,minHeight:660,backgroundColor:'#15141d',autoHideMenuBar:true,show:!test,webPreferences:{preload:path.join(root,'preload.js'),contextIsolation:true,sandbox:true,nodeIntegration:false}})
- win.on('closed',stopListening);win.on('hide',stopListening);win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
- win.webContents.on('will-navigate',e=>e.preventDefault())
+ const shell=require('./window.cjs').createShell(root,home,test,()=>{stopListening();desktop?.stop()})
+ windows=shell;win=shell.full
+ const wc=shell.wc
+ const taskBrowser=require('./browser.cjs').browser()
+ desktop=require('./desktop.cjs').controller({browser:taskBrowser,config:()=>({url:s.visionUrl,model:s.visionModel,key:secret('visionSecret')}),notify:data=>{if(!wc.isDestroyed())wc.send('task-event',data)}})
+ app.on('before-quit',()=>taskBrowser.close())
+ win.webContents=wc
+ wc.setWindowOpenHandler(()=>({action:'deny'}))
+ wc.on('will-navigate',e=>e.preventDefault())
  ipcMain.once('yumi-active',()=>{activeSession=true})
- ipcMain.handle('yumi',(_,op,a)=>action(op,a))
- if(!test){app.on('second-instance',()=>win.show());globalShortcut.register('CommandOrControl+Shift+Y',()=>win.isVisible()&&!win.isMinimized()?win.hide():win.show())}
- await win.loadFile(path.join(root,'index.html'))
+ ipcMain.handle('yumi',(e,op,a)=>{if(e.sender!==wc||e.senderFrame!==wc.mainFrame)throw Error('Unknown window');return action(op,a)})
+ await wc.loadFile(path.join(root,'index.html'))
+ shell.start()
+
  if(!test && app.isPackaged && !workspace){
    const publish=msg=>{if(!win.isDestroyed())win.webContents.send('update-status','Yumi v'+app.getVersion()+' · '+msg)}
    try {
      await require('./updates.cjs').start({busy:()=>activeSession||win.isDestroyed(),publish})
    } catch { publish('Updates unavailable. Will retry next launch.') }
  } else if (!test) win.webContents.send('update-status','Yumi v'+app.getVersion()+' · Development copy')
- if(test){try{let result=await win.webContents.executeJavaScript('window.check()');if(app.isPackaged){const client=require('./updates.cjs').client();result.updater=client.currentVersion.version}fs.writeFileSync(report(),JSON.stringify(result))}catch(e){fs.writeFileSync(report(),String(e))}app.quit()}
+ if(test){setTimeout(()=>{console.error('timeout');app.exit(8)},42000);try{let result=await win.webContents.executeJavaScript('window.check()');if(app.isPackaged){const client=require('./updates.cjs').client();result.updater=client.currentVersion.version}fs.writeFileSync(report(),JSON.stringify(result))}catch(e){fs.writeFileSync(report(),String(e))}app.quit()}
 })
 app.on('window-all-closed',()=>app.quit())

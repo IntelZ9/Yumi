@@ -3,10 +3,19 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data:; media-src blob:">
 <title>Yumi • Desktop companion</title><link rel="stylesheet" href="studio.css"></head>
 <body>
+<div id="miniTools">
+<button id="grip" title="Drag Yumi" aria-label="Drag Yumi">⠿</button>
+<button id="miniSize" title="Change size">↔</button>
+<button id="miniPass" title="Click through · Ctrl Shift F9 to restore">◌</button>
+<button id="wake" title="Listen locally for Hey Yumi">Wake</button><button id="miniTalk" title="Show conversation bar">Chat</button>
+<button id="miniFull" title="Desktop mode">↗</button>
+<button id="miniHide" title="Hide · Ctrl Shift Y to restore">×</button>
+</div>
+<button id="miniSummon" title="Talk to Yumi">Yumi <b>✧</b></button>
 <main id="stage">
 <div id="art" hidden></div><canvas hidden aria-label="Yumi, drag to orbit and scroll to zoom"></canvas>
 <header><div class="brand"><small>PROJECT</small>YUMI<i>.</i></div><span class="slash">/</span><span>Your conversation</span>
-<button id="connection" data-open="settings"><em></em><span id="linkText">Starting</span></button></header>
+<button id="connection" data-open="settings"><em></em><span id="linkText">Starting</span></button><button id="haltNow" hidden>Stop task</button><button id="desktopTasks" title="Control a selected window">Desktop tasks</button><button id="smallMode" title="Small companion · Ctrl Shift F8">Companion</button></header>
 <div id="intro"><h1>Yumi<i>.</i></h1><p id="mood">Here with you</p></div>
 <div id="dock">
 <button id="subtitle" data-open="chat" aria-label="Read the full conversation"></button>
@@ -47,6 +56,26 @@
 <div id="backdrop" hidden></div>
 <aside id="panel" hidden>
 <button id="close" title="Close panel" data-icon="close"></button>
+<section id="tasks" hidden>
+<h2>Desktop tasks</h2>
+<small id="agentInfo"></small>
+<button data-open="settings" id="agentSetup">Provider settings</button>
+<details class="agentBox"><summary>Open a temporary browser</summary>
+<small>This separate browser has no saved logins. Closing it clears its session.</small>
+<label>HTTPS page<input id="pageAddress" placeholder="https://…"></label>
+<button id="openPage">Open page</button></details>
+<div class="taskRow"><b>Selected window</b><button id="refreshTasks">Refresh</button></div>
+<select id="taskWindow" aria-label="Window to share"></select>
+<small>Keep this window visible. Only choose a window you trust. Avoid private information and sign-in screens.</small>
+<label>What should Yumi do?<textarea id="taskGoal" rows="3" maxlength="1200" placeholder="Find the settings for subtitles"></textarea></label>
+<div class="row"><label>Control<select id="taskPolicy"><option value="observe">Suggest only</option><option value="review">Review each step</option><option value="guided">Scroll &amp; switch tabs</option></select></label>
+<label>Step limit<input id="taskMax" type="number" min="1" max="12" value="5"></label></div>
+<label><input type="checkbox" id="taskImage"> Include window screenshots</label>
+<small id="shareNotice">Starting shares the task, visible text and control labels with your agent provider. Stop anytime with Ctrl + Shift + F12.</small>
+<div id="taskLog" aria-live="polite"></div>
+<div class="bar"><button id="startTask" class="primary">Start task</button><button id="approveTask" class="primary" hidden>Allow step</button><button id="stopTask" hidden>Stop</button></div>
+</section>
+
 <section id="chat" hidden><h2>Chat history</h2><div class="log" id="history"></div><div class="bar"><button id="clear">Clear history</button><button data-open="home" class="primary">Back to chat</button></div></section>
 <section id="peers" hidden><h2>Friends</h2><small id="status"></small>
 <div id="friendList" aria-label="Friends"></div>
@@ -75,6 +104,13 @@
 <small>Spoken replies follow the audio. Text speed applies when voice is off.</small>
 <button data-open="settings">Voice settings</button></section>
 <section id="settings" hidden><h2>Companion settings</h2><small role="status" id="updateStatus"></small>
+<details class="agentBox" id="visionBox"><summary>Desktop agent provider</summary>
+<small>Separate from chat. Enter your custom OpenAI-compatible HTTPS endpoint. Screenshots require a model that supports images.</small>
+<label>Base URL<input id="visionUrl" placeholder="https://your-provider.com/v1"></label>
+<label>Model ID<input id="visionModel" placeholder="Your agent model"></label>
+<label>Agent API key<input id="visionSecret" type="password" autocomplete="off"></label>
+<label><input id="forgetVision" type="checkbox"> Forget saved agent key</label>
+<small>Changing the URL clears the saved key. Click Save settings below.</small></details>
 <div id="welcome" class="audioCard" hidden><b>Welcome to Yumi</b><small>Enter your name and save to get started. For chat, add your provider’s /v1 URL, model and API key. Voice and ZeroTier are optional.</small><small>Choose a 3D model later in Avatar → Load VRM.</small></div><label>Your name<input id="name" maxlength="40"></label>
 <hr><details class="agentBox"><summary>Personality &amp; system prompt</summary>
 <small>Describe how Yumi should talk, what she calls you and how much detail you like. This text goes to your chat provider when you chat.</small>

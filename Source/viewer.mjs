@@ -31,7 +31,7 @@ window.attach=async(canvas,bytes)=>{
  const motion=animateYumi(vrm);let t=0,last=0,width=0,height=0
  r.setPixelRatio(Math.min(2,devicePixelRatio))
  r.setAnimationLoop(ms=>{
- if(ms-last<15||document.hidden&&!window.motionCheck)return
+ if(ms-last<(document.body.classList.contains("mini")?33:15)||document.hidden&&!window.motionCheck)return
  const dt=Math.min(.08,(ms-last)/1000);last=ms;t+=dt
  if(canvas.clientWidth&&canvas.clientHeight&&(width!==canvas.clientWidth||height!==canvas.clientHeight)){width=canvas.clientWidth;height=canvas.clientHeight;camera.aspect=canvas.clientWidth/canvas.clientHeight;camera.updateProjectionMatrix();r.setSize(canvas.clientWidth,canvas.clientHeight,false)}
  motion.tick(dt)

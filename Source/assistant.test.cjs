@@ -41,6 +41,8 @@ async function run(){
   assert.equal(movie.proposal.target,ctx.shortcuts[0].target)
   assert.ok(!(await agent.reason(request,async()=>tool('unknown',{}),ctx)).proposal)
   assert.ok(!(await agent.reason(request,async()=>tool('prepare_shortcut',{name:'Cinema',target:'not allowed'}),ctx)).proposal)
+  const task=await agent.reason(request,async()=>tool('prepare_desktop_task',{goal:'Find the subtitles setting'}),{...ctx,desktop:true})
+  assert.equal(task.proposal.kind,'task')
   const app=await agent.reason(request,async()=>tool('prepare_app',{name:'Music Player'}),ctx)
   assert.equal(app.proposal.target,ctx.apps()[0].target)
   assert.ok(!(await agent.reason(request,async()=>tool('prepare_app',{name:'Music Player'}),{...ctx,apps:null})).proposal)

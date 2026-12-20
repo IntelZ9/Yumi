@@ -92,6 +92,10 @@ function registry(ctx){
   })
  ]
  if(ctx.share)tools.push(tool('list_friends','List saved friends by name only.',{},()=>({friends:ctx.peers.map(p=>p.name)})))
+ if(ctx.desktop)tools.push(tool('prepare_desktop_task','For requests that need interaction inside an app, prepare a task for the user to review and choose one window. Never claim it has started.',{goal:'Task in the user’s words without private data'},({goal})=>{
+  if(!goal.trim()||goal.length>1200)return {error:'Please clarify the task.'}
+  return {proposal:{kind:'task',name:'Desktop task',message:goal.trim()}}
+ }))
  if(ctx.apps){
   tools.push(tool('find_apps','Search the Windows Start menu by a specific application name, before proposing to open it.',{query:'At least two characters from the app name'},({query})=>{
    const key=norm(query)
@@ -149,7 +153,7 @@ async function reason(request,complete,ctx,mode){
   const result=await entry.run(args)
   if(result.proposal){
    const proposal=result.proposal
-   return {proposal,content:proposal.kind==='shortcut'?'Open '+proposal.name+'?':'Send this to '+proposal.name+'?',observations}
+   return {proposal,content:proposal.kind==='task'?'Choose a window for this task?':proposal.kind==='shortcut'?'Open '+proposal.name+'?':'Send this to '+proposal.name+'?',observations}
   }
   if(result.results)observations.push(...result.results)
   lastResult=result
